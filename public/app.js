@@ -7,7 +7,6 @@ function getTheme() {
 function applyTheme(t) {
   const root = document.documentElement;
   if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
-  document.querySelectorAll('.theme-pick button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === t)));
   document.querySelectorAll('.theme-btn').forEach((b) => paintThemeButton(b, t));
 }
 function setTheme(t) {
@@ -17,12 +16,6 @@ function setTheme(t) {
 applyTheme(getTheme());
 // 다른 탭에서 바꾸면 이 탭도 따라간다
 window.addEventListener('storage', (e) => { if (e.key === 'theme' || e.key === null) applyTheme(getTheme()); });
-// 바닥글의 시스템 · 라이트 · 다크 고르기
-function themePicker() {
-  const cur = getTheme();
-  const b = (v, text) => el('button', { type: 'button', value: v, 'aria-pressed': String(cur === v), onclick: () => setTheme(v) }, text);
-  return el('div', { class: 'theme-pick', role: 'group', 'aria-label': '화면 테마' }, b('system', '시스템'), b('light', '라이트'), b('dark', '다크'));
-}
 // 상단바 테마 버튼: 누를 때마다 시스템 → 라이트 → 다크, 아이콘이 지금 테마를 보여준다
 const THEME_NAME = { system: '시스템', light: '라이트', dark: '다크' };
 const svgIcon = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -157,12 +150,13 @@ async function pushReg() {
 }
 // 페이지를 열 때마다: 이 기기가 구독 중이면 서버에 다시 알려 둔다 (다시 로그인·다른 회원 로그인 뒤에도 지금 회원으로 맞춘다)
 async function syncPush() {
-  if (!canPush()) return;
+  if (!canPush()) { notes.synced = true; paintNotes(); return; }
   try {
     const sub = await (await pushReg()).pushManager.getSubscription();
     notes.pushOn = !!sub && Notification.permission === 'granted';
     if (notes.pushOn) await api('/api/push/subscribe', sub.toJSON());
   } catch { notes.pushOn = false; }
+  notes.synced = true;
   paintNotes();
 }
 // 버튼을 누른 그 자리에서 subscribe 를 불러야 한다 (사파리는 사용자 동작 없이는 권한을 묻지 않는다)
@@ -232,36 +226,72 @@ function notePanel() {
     osControl(),
   ];
 }
-// 알림이 켜져 있는지 (켜져 있으면 '알림 켜기' 안내를 다시 보여 주지 않는다)
-const deviceNotesOn = () => notes.pushOn || (!canPush() && !needsInstall() && 'Notification' in window && Notification.permission === 'granted' && osOn());
+// 이 기기 알림 상태 — 종 창과 내 정보가 같이 쓴다
+//  on/off: 웹 푸시 · install: 아이폰 브라우저(홈 화면에 추가해야 함) · old-ios: iOS 16.4 미만
+//  page-on/page-off: 웹 푸시를 못 쓸 때 페이지가 열려 있는 동안만 · denied: 차단 · none: 지원 안 함 · loading
+function deviceNotes() {
+  if (!notes.synced) return 'loading';
+  if (notes.push) {
+    if (canPush()) return Notification.permission === 'denied' ? 'denied' : notes.pushOn ? 'on' : 'off';
+    if (needsInstall()) return 'install';
+    if (isIOS()) return 'old-ios';
+  }
+  if (!('Notification' in window)) return 'none';
+  if (Notification.permission === 'denied') return 'denied';
+  return Notification.permission === 'granted' && osOn() ? 'page-on' : 'page-off';
+}
+// 켜져 있으면 '알림 켜기' 안내를 다시 보여 주지 않는다
+const deviceNotesOn = () => ['on', 'page-on', 'loading'].includes(deviceNotes());
+async function pageNotesOn() {
+  try { localStorage.removeItem('osNotify'); } catch {}
+  if (Notification.permission === 'default') await Notification.requestPermission().catch(() => {});
+  paintNotes();
+}
+function pageNotesOff() { try { localStorage.setItem('osNotify', 'off'); } catch {} paintNotes(); }
+const deniedText = () => '이 기기에서 알림이 차단돼 있어요. ' + (isIOS() ? '설정 앱 > 알림 > Love Design 에서 허용할 수 있어요.' : '주소창 옆 사이트 설정에서 허용할 수 있어요.');
+const pushInfo = () => ['켜면 이 기기의 알림 수신 주소를 저장하고, 알림은 브라우저의 푸시 서비스(구글·애플 등, 미국)를 거쳐 암호화돼 전달돼요. ',
+  el('a', { href: '/privacy#push' }, '자세히')];
 
 // 종 창 아래: 이 기기로 알림 받기
 function osControl() {
   const foot = (...k) => el('div', { class: 'noti-foot' }, ...k);
   const link = (text, onclick) => el('button', { type: 'button', class: 'linkish', onclick }, text);
-  const denied = () => foot('이 기기에서 알림이 차단돼 있어요. ', isIOS() ? '설정 앱 > 알림 > Love Design 에서 허용할 수 있어요.' : '주소창 옆 사이트 설정에서 허용할 수 있어요.');
-  if (canPush()) {
-    if (Notification.permission === 'denied') return denied();
-    if (notes.pushOn) return foot('이 기기로 알림을 받고 있어요 · ', link('끄기', disablePush));
-    return foot(el('button', { type: 'button', class: 'btn-push', onclick: enablePush }, '이 기기로 알림 받기'),
-      el('span', {}, '사이트를 닫아 둬도 상담사 배정·새 메시지를 알려 드려요. 켜면 이 기기의 알림 수신 주소를 저장하고, 알림은 브라우저의 푸시 서비스(구글·애플 등, 미국)를 거쳐 암호화돼 전달돼요. ',
-        el('a', { href: '/privacy#push' }, '자세히')));
+  const big = (text, onclick) => el('button', { type: 'button', class: 'btn-push', onclick }, text);
+  switch (deviceNotes()) {
+    case 'on': return foot('이 기기로 알림을 받고 있어요 · ', link('끄기', disablePush));
+    case 'off': return foot(big('이 기기로 알림 받기', enablePush), el('span', {}, '사이트를 닫아 둬도 상담사 배정·새 메시지를 알려 드려요. ', ...pushInfo()));
+    case 'install': return foot(big('홈 화면에 추가하고 알림 받기', installGuide), el('span', {}, '아이폰·아이패드는 홈 화면에 추가한 뒤에 알림을 받을 수 있어요.'));
+    case 'old-ios': return foot('알림을 받으려면 iOS 16.4 이상으로 업데이트해 주세요.');
+    case 'denied': return foot(deniedText());
+    case 'page-on': return foot('다른 화면을 볼 때도 브라우저 알림을 보내요 · ', link('끄기', pageNotesOff));
+    case 'page-off': return foot(link('다른 화면을 볼 때도 브라우저로 알림 받기', pageNotesOn));
+    default: return null;
   }
-  if (needsInstall()) {
-    return foot(el('button', { type: 'button', class: 'btn-push', onclick: installGuide }, '홈 화면에 추가하고 알림 받기'),
-      el('span', {}, '아이폰·아이패드는 홈 화면에 추가한 뒤에 알림을 받을 수 있어요.'));
-  }
-  if (isIOS()) return foot('알림을 받으려면 iOS 16.4 이상으로 업데이트해 주세요.');
-  if (!('Notification' in window)) return null;
-  // 웹 푸시를 못 쓰면: 페이지가 열려 있는 동안만
-  if (Notification.permission === 'denied') return denied();
-  if (Notification.permission === 'granted' && osOn()) return foot('다른 화면을 볼 때도 브라우저 알림을 보내요 · ',
-    link('끄기', () => { try { localStorage.setItem('osNotify', 'off'); } catch {} paintNotes(); }));
-  return foot(link('다른 화면을 볼 때도 브라우저로 알림 받기', async () => {
-    try { localStorage.removeItem('osNotify'); } catch {}
-    if (Notification.permission === 'default') await Notification.requestPermission().catch(() => {});
-    paintNotes();
-  }));
+}
+
+// 내 정보 > 알림: 같은 상태를 카드로 (켜고 끄기)
+function deviceNotesCard() {
+  const card = el('div', { class: 'card row noti-card' });
+  const paint = () => {
+    const row = (text, btn) => card.replaceChildren(el('p', { class: 'muted' }, ...[text].flat()), btn || '');
+    const btn = (text, onclick, primary) => el('button', { type: 'button', class: 'btn' + (primary ? ' primary' : ''), onclick: async (e) => {
+      e.currentTarget.disabled = true; await onclick();
+    } }, text);
+    switch (deviceNotes()) {
+      case 'loading': return row('확인하고 있어요…');
+      case 'on': return row([el('b', {}, '켜짐'), ' · 사이트를 닫아 둬도 상담사 배정·새 메시지를 이 기기로 알려 드려요.'], btn('끄기', disablePush));
+      case 'off': return row(['꺼짐 · 켜면 사이트를 닫아 둬도 상담사 배정·새 메시지를 이 기기로 알려 드려요. ', ...pushInfo()], btn('켜기', enablePush, true));
+      case 'install': return row('아이폰·아이패드는 Love Design 을 홈 화면에 추가한 뒤에 알림을 받을 수 있어요.', btn('방법 보기', installGuide, true));
+      case 'old-ios': return row('알림을 받으려면 iOS 16.4 이상으로 업데이트해 주세요.');
+      case 'denied': return row(deniedText());
+      case 'page-on': return row([el('b', {}, '켜짐'), ' · 사이트를 열어 둔 동안 다른 화면을 보고 있으면 브라우저 알림을 보내요.'], btn('끄기', pageNotesOff));
+      case 'page-off': return row('꺼짐 · 켜면 사이트를 열어 둔 동안 다른 화면을 보고 있을 때 브라우저 알림을 보내요.', btn('켜기', pageNotesOn, true));
+      default: return row('이 브라우저는 기기 알림을 지원하지 않아요.');
+    }
+  };
+  paint();
+  document.addEventListener('notes', paint);
+  return card;
 }
 
 // 아이폰·아이패드: 홈 화면에 추가하는 방법
@@ -362,7 +392,7 @@ async function boot(need) {
         el('a', { href: '/terms' }, '이용약관'), el('a', { href: '/privacy' }, el('b', {}, '개인정보처리방침')),
         el('a', { href: 'mailto:contact@yourloveour.design' }, '문의 contact@yourloveour.design')),
       el('span', { class: 'help' }, '위급할 땐 ', el('b', {}, '109'), ' 자살예방상담 · ', el('b', {}, '1388'), ' 청소년상담 · ', el('b', {}, '1577-0199'), ' 정신건강위기상담 · ', el('b', {}, '112·119')),
-      themePicker(), el('span', {}, '© Love Design'))));
+      el('span', {}, '© Love Design'))));
   }
   if (need && !user) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('login'); }
   if (Array.isArray(need) && !need.includes(user.role)) { document.querySelector('main').replaceChildren(el('p', {}, '권한이 없어요.')); throw new Error('role'); }

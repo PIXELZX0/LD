@@ -145,16 +145,6 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
   .who-chip { max-width: 150px; padding-right: 10px; }
 }
 
-/* 화면 테마 고르기 (바닥글) */
-.theme-pick { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: var(--tint); letter-spacing: 0; }
-.theme-pick button {
-  border: 0; border-radius: 999px; padding: 3px 11px; background: none;
-  font: inherit; font-size: .74rem; letter-spacing: 0; color: var(--muted); cursor: pointer; transition: color .15s, background .15s;
-}
-.theme-pick button:hover { color: var(--ink); }
-.theme-pick button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(var(--shade) / .08); }
-.theme-pick button:focus-visible { outline: 2px solid var(--rose); outline-offset: 1px; }
-
 /* 알림 (상단바 종) */
 .noti { position: relative; flex: none; }
 .bell-btn {

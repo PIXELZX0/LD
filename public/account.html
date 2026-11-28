@@ -65,6 +65,12 @@
     </div>
   </section>
 
+  <section>
+    <h2>알림</h2>
+    <div id="notiCard"></div>
+    <p class="muted">새 상담 요청·상담사 배정·새 메시지 같은 알림은 상단바 종 버튼에서 항상 볼 수 있어요. 여기서는 이 기기로도 받을지 정해요.</p>
+  </section>
+
   <section id="anonNote" hidden>
     <div class="card soft">
       <p>지금은 <b>익명</b>으로 이용 중이에요. 이 브라우저를 벗어나면 상담 기록을 다시 볼 수 없어요.</p>
@@ -166,6 +172,7 @@ const bad = (node, text) => { node.textContent = text; node.classList.remove('ok
 
 const xr = xResult();
 boot(true).then(async () => {
+  notiCard.replaceWith(deviceNotesCard());
   const { user, social } = await api('/api/account');
   showInfo(user);
   showProfile(user);
