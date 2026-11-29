@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS consultations (
   counselor_id INT NULL,
   category VARCHAR(30) NOT NULL,
   title VARCHAR(120) NOT NULL,
-  anonymous TINYINT(1) NOT NULL DEFAULT 0, -- 회원이 익명으로 요청: 상담사에게 내담자가 누군지 숨긴다 (관리자는 보임)
+  anonymous TINYINT(1) NOT NULL DEFAULT 0, -- 회원이 익명으로 요청: 내담자 본인 말고는 (상담사·관리자도) 누군지 모른다. 정지하면 sanctions 에 남는다
   status ENUM('waiting','active','closed') NOT NULL DEFAULT 'waiting',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   closed_at DATETIME NULL,
@@ -160,4 +160,20 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   INDEX (user_id)
+) DEFAULT CHARSET=utf8mb4;
+
+-- 처벌 기록: 정지·정지 해제를 1줄씩 남긴다
+-- 익명 상담은 관리자에게도 내담자가 누군지 숨기고, 그 상담에서 내담자를 정지하면 그때 이 기록에 회원(user_id)이 함께 남아 알 수 있다
+CREATE TABLE IF NOT EXISTS sanctions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  action ENUM('ban','unban') NOT NULL,
+  consultation_id INT NULL,
+  admin_id INT NULL,
+  reason VARCHAR(500) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (consultation_id) REFERENCES consultations(id) ON DELETE SET NULL,
+  FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE SET NULL,
+  INDEX (created_at)
 ) DEFAULT CHARSET=utf8mb4;

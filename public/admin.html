@@ -18,12 +18,13 @@
   <div class="page-head">
     <span class="eyebrow">ADMIN</span>
     <h1>관리자</h1>
-    <p class="sub">상담사 지원서 심사, 회원 관리, 전체 상담 현황, 문의 메일을 확인해요.</p>
+    <p class="sub">상담사 지원서 심사, 회원 관리, 전체 상담 현황, 처벌 기록, 문의 메일을 확인해요.</p>
   </div>
   <div class="tabs" role="tablist">
     <button class="btn sm" role="tab" data-t="apps">상담사 지원</button>
     <button class="btn sm" role="tab" data-t="users">회원</button>
     <button class="btn sm" role="tab" data-t="cons">전체 상담</button>
+    <button class="btn sm" role="tab" data-t="bans">처벌 기록</button>
     <button class="btn sm" role="tab" data-t="mail">메일함 <span class="count" id="unseen" hidden></span></button>
   </div>
   <div id="out"></div>
@@ -110,11 +111,31 @@ const views = {
   },
   async cons() {
     const rows = await api('/api/admin/consultations');
-    return el('div', {}, el('p', { class: 'muted' }, '상담 기록과 후기는 ', el('a', { href: '/records' }, '상담 기록'), ' 페이지에서 자세히 볼 수 있어요.'),
-      table(['제목', '분야', '내담자', '상담사', '상태', '후기', '생성'], rows.map((c) => el('tr', {},
+    // 익명 상담은 관리자에게도 '익명'으로 보인다. 정지하면 그때 처벌 기록에 누군지 남는다
+    const ban = (c) => act(async () => {
+      const reason = prompt(`‘${c.title}’ 상담의 내담자를 정지할까요?\n정지 사유를 적어주세요.${c.anonymous ? '\n익명 상담이라도 정지하면 누군지 처벌 기록에 남아요.' : ''}`);
+      if (reason === null) return;
+      const { user } = await api(`/api/admin/consultations/${c.id}/ban`, { reason });
+      alert(`정지했어요: ${user.nickname}${user.email ? ` (${user.email})` : ''}\n처벌 기록 탭에 남았어요.`);
+    });
+    return el('div', {}, el('p', { class: 'muted' }, '상담 기록과 후기는 ', el('a', { href: '/records' }, '상담 기록'), ' 페이지에서 자세히 볼 수 있어요. 익명 상담의 내담자는 관리자에게도 보이지 않고, 정지하면 처벌 기록에 남아요.'),
+      table(['제목', '분야', '내담자', '상담사', '상태', '후기', '생성', ''], rows.map((c) => el('tr', {},
         el('td', {}, el('a', { href: '/chat?id=' + c.id }, c.title)), el('td', {}, c.category),
         el('td', {}, c.client_name, c.anonymous ? el('div', { class: 'muted' }, '익명 상담') : null), el('td', {}, c.counselor_name || '-'), el('td', {}, statusTag(c.status)),
-        el('td', { class: 'nowrap' }, c.rating ? stars(c.rating) : '-'), el('td', { class: 'nowrap' }, fmt(c.created_at))))));
+        el('td', { class: 'nowrap' }, c.rating ? stars(c.rating) : '-'), el('td', { class: 'nowrap' }, fmt(c.created_at)),
+        el('td', { class: 'nowrap' }, c.client_banned ? el('span', { class: 'muted' }, '내담자 정지됨')
+          : c.client_id === me.id ? null : el('button', { class: 'btn sm', onclick: ban(c) }, '내담자 정지'))))));
+  },
+  async bans() {
+    const rows = await api('/api/admin/sanctions');
+    return el('div', {}, el('p', { class: 'muted' }, '정지·정지 해제가 모두 남아요. 익명 상담에서 정지한 내담자도 여기선 누군지 보여요. 정지 해제는 회원 탭에서 할 수 있어요.'),
+      table(['처분', '대상', '상담', '사유', '처리'], rows.map((s) => el('tr', {},
+        el('td', { class: 'nowrap' }, s.action === 'ban' ? '정지' : '정지 해제'),
+        el('td', {}, s.nickname, s.email ? el('div', { class: 'muted' }, s.email) : s.is_anonymous ? el('div', { class: 'muted' }, '가입 없는 익명 이용자') : null,
+          el('div', { class: 'muted' }, s.banned ? '지금 정지 중' : '지금 이용 가능')),
+        el('td', {}, s.consultation_id ? [el('a', { href: '/chat?id=' + s.consultation_id }, s.title || '상담'), s.anonymous ? el('div', { class: 'muted' }, '익명 상담') : null] : '-'),
+        el('td', { style: 'white-space:pre-wrap' }, s.reason || '-'),
+        el('td', { class: 'nowrap' }, s.admin_name || '-', el('div', { class: 'muted' }, fmt(s.created_at)))))));
   },
 };
 

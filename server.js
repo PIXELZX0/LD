@@ -83,10 +83,11 @@ async function access(user, id) {
   return ok ? c : null;
 }
 
-// 익명 상담: 회원이 익명으로 요청하면 내담자 본인·관리자 말고는 (담당 상담사도) 내담자가 누군지 모른다
+// 익명 상담: 회원이 익명으로 요청하면 내담자 본인 말고는 (담당 상담사·관리자도) 내담자가 누군지 모른다
 // 닉네임·프로필 사진·회원 번호·역할을 가려서, 같은 회원의 다른 상담과 이어 볼 수도 없게 한다
+// 관리자가 그 상담에서 내담자를 정지하면 그때 처벌 기록(sanctions)에 회원이 함께 남아 누군지 알 수 있다
 const ANON_NAME = '익명';
-const hidesClient = (c, viewer) => !!c.anonymous && viewer.role !== 'admin' && c.client_id !== viewer.id;
+const hidesClient = (c, viewer) => !!c.anonymous && c.client_id !== viewer.id;
 const maskCase = (c, viewer) => (hidesClient(c, viewer) ? { ...c, client_id: null, client_name: ANON_NAME } : c);
 const maskMsg = (m, c) => (m.sender_id === c.client_id ? { ...m, sender_id: 0, nickname: ANON_NAME, role: 'user', avatar: null } : m);
 
@@ -862,9 +863,8 @@ app.get('/api/records', auth('counselor', 'admin'), wrap(async (req, res) => {
   const kw = String(req.query.q || '').trim().slice(0, 50);
   if (kw) {
     const like = '%' + kw.replace(/[\\%_]/g, '\\$&') + '%';
-    // 익명 상담은 상담사가 내담자 닉네임으로 찾을 수 없다 (찾아지면 누군지 드러난다)
-    const byClient = req.user.role === 'admin' ? 'cl.nickname LIKE ?' : '(c.anonymous = 0 AND cl.nickname LIKE ?)';
-    where.push(`(c.title LIKE ? OR ${byClient} OR co.nickname LIKE ? OR n.body LIKE ? OR r.body LIKE ?)`);
+    // 익명 상담은 내담자 닉네임으로 찾을 수 없다 (찾아지면 누군지 드러난다)
+    where.push('(c.title LIKE ? OR (c.anonymous = 0 AND cl.nickname LIKE ?) OR co.nickname LIKE ? OR n.body LIKE ? OR r.body LIKE ?)');
     params.push(like, like, like, like, like);
   }
   const rows = await q(`SELECT c.id, c.title, c.category, c.anonymous, c.status, c.created_at, c.closed_at, c.client_id, c.counselor_id,
@@ -968,12 +968,46 @@ app.post('/api/admin/users/:id', admin, wrap(async (req, res) => {
     if (!['user', 'counselor', 'admin'].includes(role)) return res.status(400).json({ error: '잘못된 역할' });
     await q('UPDATE users SET role = ? WHERE id = ?', [role, req.params.id]);
   }
-  if (banned !== undefined) await q('UPDATE users SET banned = ? WHERE id = ?', [banned ? 1 : 0, req.params.id]);
+  if (banned !== undefined) await setBanned(Number(req.params.id), !!banned, { admin: req.user.id });
   res.json({ ok: true });
 }));
 
+// 정지·정지 해제는 바뀔 때마다 처벌 기록에 남긴다
+async function setBanned(uid, on, { admin, cid = null, reason = null }) {
+  const r = await q('UPDATE users SET banned = ? WHERE id = ? AND banned <> ?', [on ? 1 : 0, uid, on ? 1 : 0]);
+  if (r.affectedRows) await q('INSERT INTO sanctions (user_id, action, consultation_id, admin_id, reason) VALUES (?, ?, ?, ?, ?)',
+    [uid, on ? 'ban' : 'unban', cid, admin, reason]);
+  return r.affectedRows > 0;
+}
+
+// 전체 상담: 익명 상담은 관리자에게도 내담자를 가린다 (정지 여부만 보여 줘서 이미 정지했는지 알 수 있게)
 app.get('/api/admin/consultations', admin, wrap(async (req, res) => {
-  res.json(await q(`${LIST} ORDER BY c.id DESC LIMIT 500`));
+  const rows = await q(`SELECT c.*, cl.nickname AS client_name, cl.banned AS client_banned, co.nickname AS counselor_name, r.rating
+    FROM consultations c JOIN users cl ON cl.id = c.client_id LEFT JOIN users co ON co.id = c.counselor_id
+    LEFT JOIN reviews r ON r.consultation_id = c.id ORDER BY c.id DESC LIMIT 500`);
+  res.json(rows.map((c) => ({ ...maskCase(c, req.user), client_banned: !!c.client_banned })));
+}));
+
+// 상담에서 내담자 정지: 익명 상담이라도 관리자는 누군지 모른 채 정지할 수 있고,
+// 정지하는 순간 처벌 기록에 그 회원이 사유와 함께 남는다 → 응답과 처벌 기록 탭에서 누군지 알 수 있다
+app.post('/api/admin/consultations/:id/ban', admin, wrap(async (req, res) => {
+  const reason = String(req.body.reason || '').trim();
+  if (!reason || reason.length > 500) return res.status(400).json({ error: '정지 사유를 1~500자로 적어주세요.' });
+  const [c] = await q('SELECT id, client_id FROM consultations WHERE id = ?', [req.params.id]);
+  if (!c) return res.status(404).json({ error: '상담을 찾을 수 없어요.' });
+  if (c.client_id === req.user.id) return res.status(400).json({ error: '자기 자신은 바꿀 수 없어요.' });
+  if (!(await setBanned(c.client_id, true, { admin: req.user.id, cid: c.id, reason })))
+    return res.status(409).json({ error: '이미 정지된 내담자예요.' });
+  const [u] = await q('SELECT id, nickname, email FROM users WHERE id = ?', [c.client_id]);
+  res.json({ user: u });
+}));
+
+// 처벌 기록: 누가 언제 어떤 상담 때문에 정지됐는지 (익명 상담의 내담자도 여기선 드러난다)
+app.get('/api/admin/sanctions', admin, wrap(async (req, res) => {
+  res.json(await q(`SELECT s.id, s.action, s.reason, s.created_at, s.consultation_id, s.user_id,
+      u.nickname, u.email, u.is_anonymous, u.banned, a.nickname AS admin_name, c.title, c.anonymous
+    FROM sanctions s JOIN users u ON u.id = s.user_id LEFT JOIN users a ON a.id = s.admin_id
+    LEFT JOIN consultations c ON c.id = s.consultation_id ORDER BY s.id DESC LIMIT 500`));
 }));
 
 // ── 문의 메일함 (contact@) ──

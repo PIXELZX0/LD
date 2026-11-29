@@ -634,15 +634,19 @@ test('익명 상담', async () => {
   assert.equal(rec.client_name, '익명'); assert.equal(rec.client_id, null);
   assert.equal((await co('/api/records?q=' + encodeURIComponent(nick))).body.rows.length, 0);
 
-  // 내담자 본인·관리자는 그대로 본다
+  // 내담자 본인만 그대로 본다. 관리자에게도 가린다
   d = (await me(`/api/consultations/${cid}`)).body;
   assert.equal(d.consultation.client_name, nick); assert.equal(d.messages[0].sender_id, meId);
   d = (await adm(`/api/consultations/${cid}`)).body;
-  assert.equal(d.consultation.client_name, nick); assert.equal(d.messages[0].nickname, nick); assert.equal(d.messages[0].avatar, pic);
-  assert.ok((await adm('/api/admin/consultations')).body.find((x) => x.id === cid).anonymous);
-  assert.ok((await adm('/api/records?q=' + encodeURIComponent(nick))).body.rows.some((x) => x.id === cid));
+  assert.equal(d.consultation.client_name, '익명'); assert.equal(d.consultation.client_id, null);
+  assert.deepEqual([d.messages[0].nickname, d.messages[0].sender_id, d.messages[0].avatar], ['익명', 0, null]);
+  assert.ok(!JSON.stringify(d).includes(nick));
+  const ac = (await adm('/api/admin/consultations')).body.find((x) => x.id === cid);
+  assert.ok(ac.anonymous); assert.equal(ac.client_name, '익명'); assert.equal(ac.client_id, null); assert.equal(ac.client_banned, false);
+  assert.ok(!(await adm('/api/records?q=' + encodeURIComponent(nick))).body.rows.some((x) => x.id === cid));
+  assert.equal((await adm('/api/records')).body.rows.find((x) => x.id === cid).client_name, '익명');
 
-  // 실시간: 상담사 소켓엔 가린 메시지, 관리자 소켓엔 원래 메시지
+  // 실시간: 상담사·관리자 소켓 모두 가린 메시지
   const sock = (call) => new Promise((resolve) => {
     const s = ioc(base, { extraHeaders: { cookie: call.cookie() }, transports: ['websocket'] });
     s.on('connect', () => s.emit('join', cid, () => resolve(s)));
@@ -653,8 +657,25 @@ test('익명 상담', async () => {
   assert.ok((await new Promise((r) => sm.emit('send', { id: cid, body: '실시간 익명' }, r))).ok);
   const [mc, ma] = await got;
   assert.deepEqual([mc.nickname, mc.sender_id, mc.avatar], ['익명', 0, null]);
-  assert.deepEqual([ma.nickname, ma.sender_id, ma.avatar], [nick, meId, pic]);
+  assert.deepEqual([ma.nickname, ma.sender_id, ma.avatar], ['익명', 0, null]);
   [sc, sa, sm].forEach((s) => s.close());
+
+  // 처벌: 관리자는 누군지 모른 채 상담에서 내담자를 정지하고, 그때 처벌 기록에 누군지 남는다
+  assert.equal((await co(`/api/admin/consultations/${cid}/ban`, { reason: '규칙 위반' })).status, 403);
+  assert.equal((await adm(`/api/admin/consultations/${cid}/ban`, {})).status, 400); // 사유 필수
+  assert.ok(!(await adm('/api/admin/sanctions')).body.some((x) => x.user_id === meId));
+  const ban = await adm(`/api/admin/consultations/${cid}/ban`, { reason: '욕설' });
+  assert.equal(ban.status, 200); assert.equal(ban.body.user.nickname, nick); assert.equal(ban.body.user.id, meId);
+  assert.equal((await adm(`/api/consultations/${cid}`)).body.consultation.client_name, '익명'); // 상담 화면은 계속 가림
+  assert.ok((await adm('/api/admin/consultations')).body.find((x) => x.id === cid).client_banned);
+  assert.equal((await adm(`/api/admin/consultations/${cid}/ban`, { reason: '또' })).status, 409);
+  const sx = (await adm('/api/admin/sanctions')).body.find((x) => x.user_id === meId);
+  assert.deepEqual([sx.action, sx.nickname, sx.consultation_id, sx.reason, !!sx.anonymous, !!sx.banned], ['ban', nick, cid, '욕설', true, true]);
+  assert.equal((await me('/api/me')).body.user, null); // 정지되면 바로 로그아웃
+  // 회원 탭에서 정지 해제해도 기록에 남는다
+  assert.equal((await adm('/api/admin/users/' + meId, { banned: false })).status, 200);
+  const after = (await adm('/api/admin/sanctions')).body.filter((x) => x.user_id === meId);
+  assert.deepEqual(after.map((x) => x.action), ['unban', 'ban']); assert.ok(!after[0].banned);
 
   // 익명으로 고르지 않으면 평소처럼 보이고, 가입 없이 쓰는 익명 이용자는 표시하지 않는다
   const plain = (await me('/api/consultations', { category: '연애', title: '공개 고민', body: '보여도 돼요' })).body.id;
