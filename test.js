@@ -170,6 +170,18 @@ test('전체 흐름', async () => {
   const bad = await new Promise((r) => s3.emit('send', { id: cid, body: '침입' }, r));
   assert.ok(bad.error);
 
+  // 입력 중 표시: 내담자가 입력하면 상담사에게 'client' 로만 간다. 방에 못 들어온 사람의 신호는 버린다
+  const seen = [];
+  s1.on('typing', (x) => seen.push(['s1', x])); s3.on('typing', (x) => seen.push(['s3', x]));
+  const typed = new Promise((r) => s2.once('typing', r));
+  s3.emit('typing', { id: cid, on: true });
+  s1.emit('typing', { id: cid, on: true });
+  assert.deepEqual(await typed, { id: cid, from: 'client', on: true });
+  const stopped = new Promise((r) => s2.once('typing', r));
+  s1.emit('typing', { id: cid, on: false });
+  assert.equal((await stopped).on, false);
+  assert.deepEqual(seen, []); // 보낸 본인·제3자에겐 안 감
+
   // 종료 후 전송 불가
   assert.equal((await anon(`/api/consultations/${cid}/close`, {})).status, 200);
   const late = await new Promise((r) => s1.emit('send', { id: cid, body: '늦음' }, r));

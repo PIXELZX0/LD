@@ -73,7 +73,21 @@ function add(m) {
     el('div', { class: 'who' }, m.sender_id === me.id ? null : avatar(m, 22),
       el('span', {}, m.nickname + (m.role === 'counselor' || m.role === 'admin' ? ' · ' + ROLE[m.role] : '') + ' · ' + fmt(m.created_at).slice(11))),
     el('div', { class: 'b' }, m.body)));
+  if (m.sender_id !== me.id) typing(false); // 메시지가 왔으면 입력 중 표시는 끝
+  else if (typingEl.isConnected) msgs.append(typingEl); // 입력 중 표시는 늘 맨 아래
   msgs.scrollTop = msgs.scrollHeight;
+}
+
+// 상대방 입력 중 표시. 새 신호가 6초 동안 없으면 (창을 닫았거나 연결이 끊겼으면) 스스로 사라진다
+const typingEl = el('div', { class: 'typing', role: 'status' }, el('span', { class: 'dots', 'aria-hidden': 'true' }, el('i'), el('i'), el('i')), el('span', { class: 'label' }));
+let typingTimer;
+function typing(from) {
+  clearTimeout(typingTimer);
+  if (!from) { typingEl.remove(); return; }
+  typingEl.querySelector('.label').textContent = (from === 'client' ? '내담자' : '상담사') + '가 입력하고 있어요';
+  const atEnd = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 40;
+  if (!typingEl.isConnected) { msgs.append(typingEl); if (atEnd) msgs.scrollTop = msgs.scrollHeight; }
+  typingTimer = setTimeout(() => typing(false), 6000);
 }
 function render() {
   title.textContent = c.title;
@@ -108,11 +122,28 @@ boot(true).then(async ({ user }) => {
   const join = () => s.emit('join', id);
   s.on('connect', join); if (s.connected) join();
   s.on('msg', add);
+  // 상대방이 입력 중이면 표시 (같은 사람의 다른 탭이 보낸 신호는 무시)
+  s.on('typing', ({ id: cid, from, on }) => {
+    const mine = me.id === c.client_id ? 'client' : me.id === c.counselor_id ? 'counselor' : null;
+    if (cid === id && from !== mine) typing(on && c.status === 'active' && from);
+  });
+  // 내가 입력 중이면 2.5초마다 알리고, 다 지우거나 자리를 뜨면 멈춤을 알린다
+  let typedAt = 0;
+  const myTyping = () => {
+    if (c.status !== 'active' || t.disabled) return;
+    if (t.value.trim() && document.hasFocus()) {
+      if (Date.now() - typedAt > 2500) { typedAt = Date.now(); s.emit('typing', { id, on: true }); }
+    } else stopTyping();
+  };
+  const stopTyping = () => { if (typedAt) { typedAt = 0; s.emit('typing', { id, on: false }); } };
+  t.addEventListener('blur', stopTyping);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopTyping(); });
   // 다른 화면을 보는 동안 온 메시지는 알림으로 남는다 → 돌아와서 채팅을 보면 읽음
   document.addEventListener('visibilitychange', () => { if (!document.hidden) readNote({ consultation: id }); });
   if (c.status === 'waiting' && me.id === c.client_id) waitingTip();
   s.on('status', ({ status, counselor }) => {
     c.status = status; if (counselor) c.counselor_name = counselor;
+    if (status !== 'active') typing(false);
     render();
     if (status === 'active') {
       if (me.role === 'admin') canNote = true; // 상담사가 배정되면 관리자도 기록을 쓸 수 있다
@@ -126,9 +157,10 @@ boot(true).then(async ({ user }) => {
     const body = t.value.trim(); if (!body) return;
     s.emit('send', { id, body }, (r) => { if (r && r.error) alert(r.error); });
     t.value = ''; grow();
+    typedAt = 0; // 상대에겐 메시지가 도착하면서 입력 중 표시가 지워진다
   };
   const grow = () => { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 160) + 'px'; };
-  t.oninput = grow;
+  t.oninput = () => { grow(); myTyping(); };
   t.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); f.requestSubmit(); } };
   noteBtn.onclick = openNote;
   reviewBtn.onclick = openReview;

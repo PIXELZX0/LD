@@ -1084,6 +1084,22 @@ io.on('connection', (socket) => {
     ack?.({ ok: !!c });
   });
 
+  // 입력 중 표시: 진행 중인 상담의 내담자·상담사가 입력하면 같은 방의 다른 사람에게 알린다
+  // 누가 입력 중인지는 이름 없이 'client' | 'counselor' 로만 보내서 익명 상담에서도 드러나는 게 없다
+  // 받는 쪽은 몇 초 동안 새 신호가 없으면 스스로 지운다 (보낸 쪽이 2.5초마다 다시 보냄)
+  const typedAt = new Map();
+  socket.on('typing', async ({ id, on } = {}) => {
+    id = Number(id);
+    if (!socket.rooms.has('c:' + id) && !socket.rooms.has(`c:${id}:anon`)) return; // join 으로 열람 확인된 상담만
+    on = on === true;
+    if (on && Date.now() - (typedAt.get(id) || 0) < 1000) return; // 너무 잦은 신호는 버림
+    typedAt.set(id, on ? Date.now() : 0);
+    const c = await access(me, id).catch(() => null);
+    if (!c || c.status !== 'active') return;
+    const from = c.client_id === me.id ? 'client' : c.counselor_id === me.id ? 'counselor' : null;
+    if (from) socket.to(rooms(c.id)).emit('typing', { id: c.id, from, on });
+  });
+
   socket.on('send', async ({ id, body } = {}, ack) => {
     try {
       const u = await getUser(me.id); // 정지·로그아웃 여부 재확인
@@ -1096,6 +1112,7 @@ io.on('connection', (socket) => {
       const r = await q('INSERT INTO messages (consultation_id, sender_id, body) VALUES (?, ?, ?)', [c.id, user.id, text]);
       const [m] = await q(`SELECT m.id, m.sender_id, m.body, m.created_at, u.nickname, u.role, u.avatar
         FROM messages m JOIN users u ON u.id = m.sender_id WHERE m.id = ?`, [r.insertId]);
+      typedAt.delete(c.id); // 보낸 뒤 바로 다시 입력하면 곧장 입력 중으로 보이게
       io.to('c:' + c.id).emit('msg', withAvatar(m));
       io.to(`c:${c.id}:anon`).emit('msg', c.anonymous ? maskMsg(m, c) : withAvatar(m));
       // 상대방이 이 상담 화면을 열어 두지 않았으면 알림. 익명 상담의 내담자 이름은 가린다
