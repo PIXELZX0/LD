@@ -1,5 +1,15 @@
-// 화면 테마: 고른 게 없으면 기기 설정을 따른다(top.css 의 prefers-color-scheme).
+// 홈 화면에 추가한 앱으로 열었는지 — <html class="pwa"> 로 바닥글을 빼고 아래 탭 막대 등 앱 화면으로 바꾼다 (top.css·style.css)
 // app.js 는 모든 페이지 <head> 에서 바로 읽히므로 그리기 전에 붙어 깜빡이지 않는다.
+function standalone() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+function isIOS() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+if (standalone()) {
+  document.documentElement.classList.add('pwa');
+  // 노치·홈 막대 영역까지 화면을 쓰고, 가려지는 곳은 CSS 의 env(safe-area-inset-*) 로 비운다
+  const vp = document.querySelector('meta[name="viewport"]');
+  if (vp && !/viewport-fit/.test(vp.content)) vp.content += ', viewport-fit=cover';
+}
+
+// 화면 테마: 고른 게 없으면 기기 설정을 따른다(top.css 의 prefers-color-scheme).
 const THEMES = ['system', 'light', 'dark'];
 function getTheme() {
   try { const t = localStorage.getItem('theme'); return THEMES.includes(t) ? t : 'system'; } catch { return 'system'; }
@@ -8,7 +18,18 @@ function applyTheme(t) {
   const root = document.documentElement;
   if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
   document.querySelectorAll('.theme-btn').forEach((b) => paintThemeButton(b, t));
+  paintStatusBar();
 }
+// 앱으로 열었을 땐 휴대폰 상태 표시줄 색을 상단바(화면 바탕)와 맞춘다 — 브라우저에선 원래 브랜드 색 그대로
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+function paintStatusBar() {
+  if (!standalone()) return;
+  const t = getTheme(), dark = t === 'dark' || (t === 'system' && darkQuery.matches);
+  let m = document.querySelector('meta[name="theme-color"]');
+  if (!m) { m = document.createElement('meta'); m.name = 'theme-color'; document.head.append(m); }
+  m.content = dark ? '#141211' : '#ffffff';
+}
+darkQuery.addEventListener?.('change', paintStatusBar);
 function setTheme(t) {
   try { if (t === 'system') localStorage.removeItem('theme'); else localStorage.setItem('theme', t); } catch {}
   applyTheme(t);
@@ -85,7 +106,10 @@ function meMenu(user) {
       el('span', {}, user.is_anonymous ? '익명으로 이용 중' : (user.email || ROLE[user.role]))),
     item('/account', '내 정보'), item('/my', '내 상담'),
     user.is_anonymous ? item('/signup', '회원가입') : null,
-    el('button', { type: 'button', class: 'item out', role: 'menuitem', onclick: logout }, '로그아웃'));
+    // 앱 화면엔 바닥글이 없으니 약관·위기 상담 번호를 여기에 둔다
+    standalone() ? [item('/terms', '이용약관'), item('/privacy', '개인정보처리방침'), item('mailto:contact@yourloveour.design', '문의하기')] : null,
+    el('button', { type: 'button', class: 'item out', role: 'menuitem', onclick: logout }, '로그아웃'),
+    standalone() ? crisisLine('me-help') : null);
   const box = el('div', { class: 'me-menu' }, btn, pop);
   let byHover = false, timer = 0;
   const set = (open) => { clearTimeout(timer); box.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open)); if (!open) byHover = false; };
@@ -125,8 +149,6 @@ const SHARE_ICON = svgIcon('<path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1
 const notes = { items: [], unread: 0, at: 0, started: false, push: null, pushOn: false, guest: false };
 
 // 기기 알림이 될 수 있는 환경
-const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const canPush = () => !!notes.push && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 // 아이폰·아이패드는 홈 화면에 추가한 앱에서만 웹 푸시가 된다 (iOS 16.4+)
 const needsInstall = () => isIOS() && !standalone();
@@ -294,30 +316,89 @@ function deviceNotesCard() {
   return card;
 }
 
-// 아이폰·아이패드: 홈 화면에 추가하는 방법
-function installGuide() {
+// 위급할 때 바로 거는 번호 (바닥글, 앱 화면에선 프로필 메뉴)
+function crisisLine(cls) {
+  const tel = (n, what) => [el('a', { href: 'tel:' + n.replace(/\D/g, '') }, el('b', {}, n)), what ? ' ' + what : ''];
+  return el('span', { class: cls }, '위급할 땐 ', tel('109', '자살예방상담'), ' · ', tel('1388', '청소년상담'), ' · ',
+    tel('1577-0199', '정신건강위기상담'), ' · ', tel('112'), '·', tel('119'));
+}
+
+// ── 홈 화면에 추가 ──
+// 안드로이드 크롬·삼성 인터넷: 설치 창을 띄울 수 있으면 그 이벤트를 받아 뒀다가 '앱 설치' 버튼에서 연다
+const MENU_ICON = svgIcon('<circle cx="12" cy="5" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/>');
+const a2hsAsked = () => { try { return !!localStorage.getItem('a2hsAsked'); } catch { return true; } };
+const markA2hsAsked = () => { try { localStorage.setItem('a2hsAsked', String(Date.now())); } catch {} };
+let installEvt = null;
+addEventListener('beforeinstallprompt', (e) => {
+  installEvt = e;
+  if (!a2hsAsked()) e.preventDefault(); // 처음엔 브라우저 기본 배너 대신 우리 안내로 (이미 안내했으면 브라우저에 맡긴다)
+});
+addEventListener('appinstalled', () => { installEvt = null; markA2hsAsked(); document.querySelector('dialog.a2hs')?.close(); });
+// 카카오톡·인스타그램 등 앱 안의 브라우저와 웹뷰는 홈 화면에 추가할 수 없다
+const inAppBrowser = () => /KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|FB_IAB|\bLine\/|DaumApps|everytimeApp|; wv\)/i.test(navigator.userAgent);
+const isMobile = () => isIOS() || /Android/i.test(navigator.userAgent);
+const canInstall = () => isMobile() && !standalone() && !inAppBrowser();
+
+// 홈 화면에 추가하는 방법. why = 'app'(처음 방문·바닥글 링크) 또는 알림 받기(종 창·내 정보, 아이폰만)
+function installGuide(why) {
+  const app = why === 'app', ios = isIOS();
   document.querySelector('dialog.a2hs')?.remove();
   const close = () => dlg.close();
   const step = (...k) => el('li', {}, ...k);
-  const share = el('span', { class: 'ico', 'aria-label': '공유 버튼' });
-  share.innerHTML = SHARE_ICON; // 고정된 아이콘 문자열만
-  const dlg = el('dialog', { class: 'a2hs', 'aria-labelledby': 'a2hsH' },
-    el('div', { class: 'a2hs-head' }, el('h2', { id: 'a2hsH' }, '홈 화면에 추가하고 알림 받기'),
+  const ico = (svg, label) => { const s = el('span', { class: 'ico', 'aria-label': label }); s.innerHTML = svg; return s; }; // 고정된 아이콘 문자열만
+  const install = async () => { // 안드로이드: 브라우저의 설치 창
+    const e = installEvt; installEvt = null; close();
+    try { await e.prompt(); await e.userChoice; } catch {}
+  };
+  const steps = ios ? [
+    step(el('b', {}, '공유 버튼'), ico(SHARE_ICON, '공유 버튼'), '을 눌러요. ', el('span', { class: 'muted' }, '사파리는 화면 아래(아이패드는 위)에 있고, 안 보이면 주소창 옆 ', el('b', {}, '⋯'), ' 을 먼저 눌러요. 크롬은 주소창 오른쪽에 있어요.')),
+    step('목록을 내려 ', el('b', {}, '홈 화면에 추가'), '를 누르고, ', el('b', {}, '추가'), '를 눌러요.'),
+    step('홈 화면에 생긴 ', el('b', {}, 'Love Design'), ' 아이콘으로 열고 로그인해요. ', el('span', { class: 'muted' }, '홈 화면 앱은 브라우저와 로그인이 따로라서 한 번 더 로그인해야 해요.')),
+    app ? null : step('오른쪽 위 ', el('b', {}, '종 버튼'), '에서 ', el('b', {}, '이 기기로 알림 받기'), '를 누르고 ', el('b', {}, '허용'), '을 눌러요.'),
+  ] : [
+    step('주소창 오른쪽 ', el('b', {}, '메뉴'), ico(MENU_ICON, '메뉴 버튼'), '를 눌러요. ', el('span', { class: 'muted' }, '삼성 인터넷은 화면 아래 ', el('b', {}, '≡'), ' 메뉴예요.')),
+    step(el('b', {}, '홈 화면에 추가'), ' 또는 ', el('b', {}, '앱 설치'), '를 누르고, ', el('b', {}, '설치'), '(추가)를 눌러요.'),
+    step('홈 화면에 생긴 ', el('b', {}, 'Love Design'), ' 아이콘으로 열어요.'),
+  ];
+  const quick = !ios && installEvt; // 안드로이드에서 바로 설치할 수 있으면 단계 안내 없이 버튼 하나로
+  const dlg = el('dialog', { class: 'a2hs', 'aria-labelledby': 'a2hsH', tabindex: '-1' },
+    el('div', { class: 'a2hs-head' },
+      app ? el('img', { class: 'a2hs-icon', src: '/icon-192.png', alt: '', width: 48, height: 48 }) : null,
+      el('h2', { id: 'a2hsH' }, app ? '홈 화면에 추가하고 앱처럼 쓰기' : '홈 화면에 추가하고 알림 받기'),
       el('button', { type: 'button', class: 'a2hs-x', 'aria-label': '닫기', onclick: close }, '×')),
-    el('p', { class: 'a2hs-sub' }, '아이폰·아이패드는 Love Design 을 홈 화면에 추가해야 사이트를 닫아 둬도 알림을 받을 수 있어요.'),
-    el('ol', {},
-      step(el('b', {}, '공유 버튼'), share, '을 눌러요. ', el('span', { class: 'muted' }, '사파리는 화면 아래(아이패드는 위)에 있고, 안 보이면 주소창 옆 ', el('b', {}, '⋯'), ' 을 먼저 눌러요. 크롬은 주소창 오른쪽에 있어요.')),
-      step('목록을 내려 ', el('b', {}, '홈 화면에 추가'), '를 누르고, ', el('b', {}, '추가'), '를 눌러요.'),
-      step('홈 화면에 생긴 ', el('b', {}, 'Love Design'), ' 아이콘으로 열고 로그인해요. ', el('span', { class: 'muted' }, '홈 화면 앱은 브라우저와 로그인이 따로라서 한 번 더 로그인해야 해요.')),
-      step('오른쪽 위 ', el('b', {}, '종 버튼'), '에서 ', el('b', {}, '이 기기로 알림 받기'), '를 누르고 ', el('b', {}, '허용'), '을 눌러요.')),
-    notes.guest ? el('p', { class: 'a2hs-warn' }, '지금은 가입 없이 익명으로 이용 중이라 홈 화면 앱에서 다시 로그인할 수 없어요. 알림을 받으려면 ',
-      el('a', { href: '/signup' }, '회원가입'), ' 후 이용해 주세요.') : null,
-    el('button', { type: 'button', class: 'a2hs-ok', onclick: close }, '확인'));
+    el('p', { class: 'a2hs-sub' }, app
+      ? '주소창 없이 휴대폰에 꼭 맞는 화면으로, 홈 화면에서 바로 열 수 있어요.' + (ios ? ' 홈 화면 앱에서는 상담사 배정·새 메시지 알림도 받을 수 있어요.' : '')
+      : '아이폰·아이패드는 Love Design 을 홈 화면에 추가해야 사이트를 닫아 둬도 알림을 받을 수 있어요.'),
+    quick ? null : el('ol', {}, steps),
+    ios && notes.guest ? el('p', { class: 'a2hs-warn' }, app
+      ? '지금은 가입 없이 익명으로 이용 중이라 홈 화면 앱에서는 지금 상담을 이어 볼 수 없어요. 앱으로 계속 보려면 '
+      : '지금은 가입 없이 익명으로 이용 중이라 홈 화면 앱에서 다시 로그인할 수 없어요. 알림을 받으려면 ',
+    el('a', { href: '/signup' }, '회원가입'), ' 후 이용해 주세요.') : null,
+    el('div', { class: 'a2hs-btns' },
+      app ? el('button', { type: 'button', class: 'a2hs-later', onclick: close }, '다음에') : null,
+      quick ? el('button', { type: 'button', class: 'a2hs-ok', onclick: install }, '앱 설치')
+        : el('button', { type: 'button', class: 'a2hs-ok', onclick: close }, '확인')));
   dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);
   dlg.showModal();
+  dlg.focus(); // 열 때 닫기 버튼이 아니라 창 자체에 초점 (첫 버튼에 테두리가 생기지 않게)
+  if (app) markA2hsAsked();
 }
+
+// 휴대폰 브라우저로 처음 들어오면 한 번 안내한다 (채팅 중엔 입력을 가리지 않게 다음 화면에서)
+async function firstVisitInstall() {
+  if (!canInstall() || a2hsAsked()) return;
+  await new Promise((r) => setTimeout(r, 2000)); // 그동안 안드로이드는 설치 창 이벤트가 온다
+  if (a2hsAsked() || document.querySelector('main.chat') || document.querySelector('dialog[open]')) return;
+  // 안드로이드: 이미 설치했는데 브라우저로 열었다면 안내하지 않는다 (manifest 의 related_applications)
+  if (!installEvt && !isIOS() && navigator.getInstalledRelatedApps) {
+    const apps = await Promise.race([navigator.getInstalledRelatedApps().catch(() => []), new Promise((r) => setTimeout(r, 1000, []))]);
+    if (apps.length) return markA2hsAsked();
+  }
+  installGuide('app');
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', firstVisitInstall); else firstVisitInstall();
 
 // 이 화면을 지금 보고 있는지 서버에 알린다 → 보고 있지 않을 때만 기기로 푸시
 function reportVisible(s) { s.emit('visible', document.visibilityState === 'visible'); }
@@ -363,9 +444,25 @@ function noteBell(user) {
 function refreshWho(u) { document.querySelectorAll('.me-menu').forEach((m) => m.replaceWith(meMenu(u))); }
 
 // 모든 페이지(랜딩 포함)가 같은 상단바를 쓴다
+// 앱 화면에선 메뉴가 화면 아래 탭 막대가 된다 — 탭마다 아이콘
+const TAB_ICON = {
+  '/my': '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+  '/counselor': '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
+  '/records': '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
+  '/admin': '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/>',
+  '/guide': '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/>',
+  '/about': '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+  '/login': '<path d="M15 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>',
+};
 function topbar(user) {
   const here = location.pathname.replace(/\.html$/, '');
-  const link = (href, text) => el('a', { href, 'aria-current': here === href ? 'page' : false }, text);
+  const app = standalone();
+  const link = (href, text) => {
+    const a = el('a', { href, 'aria-current': here === href ? 'page' : false });
+    if (app && TAB_ICON[href]) a.innerHTML = svgIcon(TAB_ICON[href]); // 고정된 아이콘 문자열만
+    a.append(el('span', {}, text));
+    return a;
+  };
   const nav = el('nav', { class: 'nav', 'aria-label': '주요 메뉴' });
   if (user) {
     nav.append(link('/my', '내 상담'));
@@ -376,7 +473,8 @@ function topbar(user) {
     nav.append(link('/guide', '이용방법'), link('/about', '소개'), link('/login', '로그인'));
   }
   return el('header', { class: 'top' }, el('div', { class: 'top-in' },
-    el('a', { class: 'logo', href: '/', 'aria-label': 'Love Design 처음으로' }, 'LD♡', el('small', {}, el('b', {}, 'L'), 'ove ', el('b', {}, 'D'), 'esign')),
+    // 앱은 '내 상담'에서 열리므로(manifest start_url) 로고도 그리로
+    el('a', { class: 'logo', href: app && user ? '/my' : '/', 'aria-label': 'Love Design 처음으로' }, 'LD♡', el('small', {}, el('b', {}, 'L'), 'ove ', el('b', {}, 'D'), 'esign')),
     nav, themeButton(), user ? noteBell(user) : null, user ? meMenu(user) : null,
     user ? el('a', { class: 'cta', href: '/new' }, '새 상담') : el('a', { class: 'cta', href: '/signup' }, '회원가입')));
 }
@@ -386,12 +484,14 @@ async function boot(need) {
   const me = await api('/api/me');
   const { user } = me;
   document.body.prepend(topbar(user));
-  if (!document.querySelector('main.chat')) {
+  // 바닥글: 채팅 화면과 홈 화면 앱에선 그리지 않는다 (앱에선 약관·위기 상담 번호가 프로필 메뉴에 있다)
+  if (!document.querySelector('main.chat') && !standalone()) {
     document.body.append(el('footer', { class: 'foot' }, el('div', { class: 'foot-in' },
       el('nav', { 'aria-label': '사이트 안내' }, el('a', { href: '/guide' }, '이용방법안내'), el('a', { href: '/counsel' }, '고민 상담 안내'), el('a', { href: '/about' }, '사이트 소개'),
         el('a', { href: '/terms' }, '이용약관'), el('a', { href: '/privacy' }, el('b', {}, '개인정보처리방침')),
-        el('a', { href: 'mailto:contact@yourloveour.design' }, '문의 contact@yourloveour.design')),
-      el('span', { class: 'help' }, '위급할 땐 ', el('b', {}, '109'), ' 자살예방상담 · ', el('b', {}, '1388'), ' 청소년상담 · ', el('b', {}, '1577-0199'), ' 정신건강위기상담 · ', el('b', {}, '112·119')),
+        el('a', { href: 'mailto:contact@yourloveour.design' }, '문의 contact@yourloveour.design'),
+        canInstall() ? el('a', { href: '#', onclick: (e) => { e.preventDefault(); installGuide('app'); } }, '홈 화면에 추가') : null),
+      crisisLine('help'),
       el('span', {}, '© Love Design'))));
   }
   if (need && !user) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('login'); }

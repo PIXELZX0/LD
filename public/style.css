@@ -161,6 +161,13 @@ td.nowrap { white-space: nowrap; }
 .foot a { text-decoration: none; } .foot a:hover { color: var(--rose); }
 .foot .help b { color: var(--ink); font-weight: 600; }
 
+/* 홈 화면에 추가한 앱: 바닥글 대신 아래 탭 막대(top.css) — 가로로 돌렸을 때 노치 쪽도 비운다 */
+.pwa body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+@media (max-width: 720px) {
+  .pwa body:not(:has(main.chat)) { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .pwa .wrap { padding-top: 24px; padding-bottom: 40px; }
+}
+
 /* 채팅 */
 body:has(main.chat) { height: 100svh; }
 main.chat { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; width: 100%; --pad: max(var(--gutter), calc((100% - var(--max)) / 2 + var(--gutter))); }

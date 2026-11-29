@@ -165,6 +165,17 @@
     footer { bottom: 38px; }
   }
 
+  /* 홈 화면에 추가한 앱: 바닥글 없이, 아래 탭 막대·노치를 비운다 */
+  .pwa footer { display: none; }
+  .pwa body {
+    padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right));
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+  .pwa body > .top .top-in { padding-left: max(var(--gutter, 16px), env(safe-area-inset-left)); padding-right: max(var(--gutter, 16px), env(safe-area-inset-right)); }
+  @media (max-width: 720px) {
+    .pwa body { padding-top: calc(72px + env(safe-area-inset-top)); } /* 앱에선 상단바가 한 줄 */
+  }
+
   /* 마우스 반응 */
   /* 화면 전체를 다시 그리지 않도록 원 하나를 transform 으로만 옮긴다 */
   .glow {
@@ -228,6 +239,8 @@
 
 <script>
 document.querySelector('body > .top .cta').before(themeButton()); // 로그아웃 상태 상단바에도 테마 버튼
+// 홈 화면 앱: 로그아웃 상태 상단바도 app.js 로 다시 그려 아래 탭 막대(아이콘)가 되게 한다
+if (standalone()) document.querySelector('body > .top').replaceWith(topbar(null));
 document.getElementById('anon').addEventListener('click', async function () {
   this.disabled = true;
   var r = await fetch('/api/anon', { method: 'POST' });

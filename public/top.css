@@ -220,6 +220,7 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
   border: 1px solid var(--sheet-edge); border-radius: 20px; background: var(--surface); color: var(--ink);
   box-shadow: 0 24px 60px rgb(var(--shade) / .18); line-height: 1.6; word-break: keep-all; text-align: left;
 }
+.a2hs:focus { outline: none; }
 .a2hs::backdrop { background: rgb(var(--shade) / .4); }
 .a2hs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .a2hs h2 { margin: 0; font-size: 1.1rem; font-weight: 700; letter-spacing: -.02em; }
@@ -244,3 +245,64 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
 .a2hs-ok:hover { background: var(--rose); color: #fff; }
 .a2hs button:focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
 .noti-foot a { color: var(--rose-ink); font-weight: 600; text-underline-offset: 3px; }
+.a2hs-head { align-items: center; }
+.a2hs-icon { flex: none; width: 48px; height: 48px; border-radius: 12px; box-shadow: 0 0 0 1px rgb(var(--shade) / .08); }
+.a2hs-head h2 { flex: 1; }
+.a2hs-btns { display: flex; gap: 8px; margin-top: 18px; }
+.a2hs-btns .a2hs-ok { margin-top: 0; flex: 1; }
+.a2hs-later {
+  flex: none; min-height: 44px; padding: 0 18px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); color: var(--muted); font: inherit; font-size: .9rem; font-weight: 500; cursor: pointer;
+}
+.a2hs-later:hover { color: var(--ink); border-color: var(--rose-soft); }
+/* 휴대폰: 화면 아래에서 올라오는 시트 */
+@media (max-width: 720px) {
+  .a2hs {
+    width: 100%; max-width: none; margin: auto 0 0; max-height: calc(100dvh - 24px);
+    border-radius: 22px 22px 0 0; border-bottom: 0;
+    padding: 22px max(20px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .a2hs[open] { animation: a2hs-up .26s cubic-bezier(.2, .8, .2, 1); }
+    @keyframes a2hs-up { from { transform: translateY(40px); opacity: 0; } }
+  }
+}
+
+/* 프로필 메뉴의 위기 상담 번호 (홈 화면 앱엔 바닥글이 없어서) */
+.me-help { display: block; margin-top: 6px; padding: 10px 10px 6px; border-top: 1px solid var(--line); font-size: .74rem; line-height: 1.6; color: var(--muted); white-space: normal; }
+.me-help a { color: var(--ink); text-decoration: none; }
+.me-pop:has(.me-help) { width: min(280px, calc(100vw - 28px)); }
+
+/* ── 홈 화면에 추가한 앱 (<html class="pwa">, app.js) ── */
+.pwa { -webkit-tap-highlight-color: transparent; }
+.pwa .top { padding-top: env(safe-area-inset-top); }
+.pwa .nav a, .pwa .top .cta, .pwa .logo { -webkit-touch-callout: none; user-select: none; }
+@media (max-width: 720px) {
+  /* 상단바는 한 줄: 로고 · 테마 · 종 · 프로필(사진만) · 새 상담 */
+  .pwa .top {
+    --top-h: 56px;
+    background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; /* blur 가 있으면 아래 탭 막대(fixed)가 상단바 안에 갇힌다 */
+  }
+  .pwa .top-in { flex-wrap: nowrap; min-height: var(--top-h); padding-top: 8px; padding-bottom: 8px; gap: 8px; }
+  .pwa .who-name, .pwa .who-chip .caret { display: none; }
+  .pwa .who-chip { padding: 4px; gap: 0; }
+  /* 메뉴 → 화면 아래 탭 막대 */
+  .pwa .nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; order: 0;
+    display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0;
+    width: auto; margin: 0; overflow: visible; -webkit-mask-image: none; mask-image: none;
+    padding: 4px max(4px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+    background: var(--top-bg); backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px);
+    border-top: 1px solid var(--line);
+  }
+  .pwa .nav > :last-child { margin-right: 0; }
+  .pwa .nav a {
+    display: grid; justify-items: center; gap: 2px; min-height: 50px; padding: 6px 2px 4px; border-radius: 12px;
+    font-size: .68rem; font-weight: 500; line-height: 1.2; color: var(--muted); background: none;
+  }
+  .pwa .nav a svg { width: 24px; height: 24px; }
+  .pwa .nav a[aria-current="page"] { color: var(--rose); font-weight: 600; }
+  .pwa .nav a:active { background: var(--tint); }
+  /* 채팅 화면은 입력칸이 아래에 있어 탭 막대를 숨긴다 (위의 '← 내 상담'으로 돌아간다) */
+  .pwa body:has(main.chat) .nav { display: none; }
+}
