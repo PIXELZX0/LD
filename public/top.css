@@ -106,8 +106,8 @@
 .theme-btn .sun, .theme-btn .moon { position: absolute; left: 0; width: 13px; height: 13px; margin: -6.5px; border-radius: 50%; }
 .theme-btn .sun {
   top: -13px;
-  background: radial-gradient(circle at 36% 34%, #fff7cf, #ffd45c 48%, #ffa62b);
-  box-shadow: 0 0 6px 2px rgb(255 196 74 / .55), 0 0 14px 4px rgb(255 214 120 / .35);
+  background: #ffc847; /* 납작한 해 — 단색 원 + 옅은 테두리 고리 */
+  box-shadow: 0 0 0 2px rgb(255 200 71 / .35), 0 0 0 4.5px rgb(255 200 71 / .16);
 }
 .theme-btn .moon { /* 축 반대편(아래)에 거꾸로 달아 두면 반 바퀴 돈 뒤 바로 선 초승달이 된다 */
   top: 13px; transform: rotate(180deg);
@@ -401,14 +401,8 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
 .scene .sun {
   font-size: var(--sun);
   transform: rotate(var(--tilt)) translateY(calc(var(--R) * -1)) rotate(calc(var(--tilt) * -1));
-  background: radial-gradient(circle at 40% 38%, #fffbe6, #ffe28c 42%, #ffc062 72%, #ffa070);
-  box-shadow: 0 0 .35em .1em rgb(255 206 120 / .5), 0 0 .9em .4em rgb(255 190 140 / .22);
-}
-.scene .sun::before { /* 천천히 도는 햇살 */
-  content: ''; position: absolute; inset: -55%; border-radius: 50%;
-  background: repeating-conic-gradient(rgb(255 205 110 / .2) 0 5deg, transparent 5deg 15deg);
-  -webkit-mask-image: radial-gradient(closest-side, transparent 45%, #000 52%, transparent);
-  mask-image: radial-gradient(closest-side, transparent 45%, #000 52%, transparent);
+  background: #ffc847; /* 납작한 해 — 단색 원, 둘레에 옅은 빛 고리 세 겹 */
+  box-shadow: 0 0 0 .1em rgb(255 214 110 / .45), 0 0 0 .24em rgb(255 240 190 / .5), 0 0 0 .42em rgb(255 250 228 / .35);
 }
 .scene .moon { /* 축 반대편에 거꾸로 달려 반 바퀴 돈 뒤 바로 선 초승달이 된다 */
   font-size: var(--moon);
@@ -456,12 +450,10 @@ body:has(main.chat) .scene .cloud { display: none; } /* 채팅 머리글('← �
 .scene[data-sky="night"] .stars { opacity: 1; }
 .scene[data-sky="night"] .cloud { opacity: 0; transition-duration: .3s; }
 @media (prefers-reduced-motion: no-preference) {
-  .scene .sun::before { animation: sky-spin 80s linear infinite; }
   .scene .c1 { animation: sky-drift 46s ease-in-out infinite alternate; }
   .scene .c2 { animation: sky-drift 38s ease-in-out -12s infinite alternate-reverse; }
   .scene[data-sky="night"] .stars::after { animation: sky-twinkle 3.2s ease-in-out infinite alternate; }
   .scene[data-sky="night"] .shoot { animation: sky-shoot 11s ease-in 2s infinite; }
-  @keyframes sky-spin { to { rotate: 360deg; } }
   @keyframes sky-drift { to { translate: 6vw 0; } }
   @keyframes sky-twinkle { to { opacity: .3; } }
   @keyframes sky-shoot {
