@@ -46,6 +46,7 @@ function applyTheme(t) {
   const root = document.documentElement;
   if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
   document.querySelectorAll('.theme-btn').forEach((b) => paintThemeButton(b, t));
+  document.querySelectorAll('.sky-scene').forEach((s) => paintSky(s, isDark(t)));
   paintStatusBar();
 }
 // 앱으로 열었을 땐 휴대폰 상태 표시줄 색을 상단바(화면 바탕)와 맞춘다 — 브라우저에선 원래 브랜드 색 그대로
@@ -83,14 +84,18 @@ const THEME_ART = // 고정된 문자열만 innerHTML 로 넣는다
   + '<span class="orbit"><span class="sun"></span><span class="moon"></span></span>'
   + '<span class="cloud"></span><span class="hill"></span></span><span class="auto" aria-hidden="true">A</span>';
 const nextTheme = (t) => THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];
+// 하늘 그림(테마 버튼, 랜딩 배경 .sky-scene)의 낮·밤: data-sky 와 해·달 바퀴의 각도 --turn.
+// 처음엔 바로 그 자리, 그 뒤로는 바뀔 때마다 같은 방향으로 반 바퀴씩 더 돈다.
+function paintSky(e, night = isDark()) {
+  let turn = Number(e.dataset.turn) || 0;
+  if (!e.dataset.sky) turn = night ? 180 : 0;
+  else if ((e.dataset.sky === 'night') !== night) turn += 180;
+  e.dataset.turn = turn; e.style.setProperty('--turn', `${turn}deg`);
+  e.dataset.sky = night ? 'night' : 'day';
+}
 function paintThemeButton(b, t) {
   if (!b.firstChild) b.innerHTML = THEME_ART;
-  const night = isDark(t);
-  let turn = Number(b.dataset.turn) || 0;
-  if (!b.dataset.sky) turn = night ? 180 : 0;
-  else if ((b.dataset.sky === 'night') !== night) turn += 180;
-  b.dataset.turn = turn; b.style.setProperty('--turn', `${turn}deg`);
-  b.dataset.sky = night ? 'night' : 'day'; b.dataset.mode = t;
+  paintSky(b, isDark(t)); b.dataset.mode = t;
   const label = `화면 테마: ${THEME_NAME[t]} (누르면 ${THEME_NAME[nextTheme(t)]})`;
   b.setAttribute('aria-label', label); b.title = label;
 }
