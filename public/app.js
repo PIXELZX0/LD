@@ -37,9 +37,11 @@ const sameMe = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null)
 
 // 화면 테마: 고른 게 없으면 기기 설정을 따른다(top.css 의 prefers-color-scheme).
 const THEMES = ['system', 'light', 'dark'];
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function getTheme() {
   try { const t = localStorage.getItem('theme'); return THEMES.includes(t) ? t : 'system'; } catch { return 'system'; }
 }
+const isDark = (t = getTheme()) => t === 'dark' || (t === 'system' && darkQuery.matches);
 function applyTheme(t) {
   const root = document.documentElement;
   if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
@@ -47,38 +49,53 @@ function applyTheme(t) {
   paintStatusBar();
 }
 // 앱으로 열었을 땐 휴대폰 상태 표시줄 색을 상단바(화면 바탕)와 맞춘다 — 브라우저에선 원래 브랜드 색 그대로
-const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 function paintStatusBar() {
   if (!standalone()) return;
-  const t = getTheme(), dark = t === 'dark' || (t === 'system' && darkQuery.matches);
   let m = document.querySelector('meta[name="theme-color"]');
   if (!m) { m = document.createElement('meta'); m.name = 'theme-color'; document.head.append(m); }
-  m.content = dark ? '#141211' : '#ffffff';
+  m.content = isDark() ? '#141211' : '#ffffff';
 }
-darkQuery.addEventListener?.('change', paintStatusBar);
-function setTheme(t) {
+darkQuery.addEventListener?.('change', () => applyTheme(getTheme())); // 시스템 테마일 때 기기 설정이 바뀌면 해·달도 따라 돈다
+// 낮↔밤이 바뀌면 화면 전체가 버튼 위쪽을 축으로 시계 방향으로 돌며 새 색으로 덮인다 (top.css 의 theme-sweep).
+// View Transitions 를 못 쓰거나 움직임 줄이기를 켰으면 바로 바꾼다 (버튼의 해·달은 그래도 돈다).
+function setTheme(t, btn) {
+  const flip = isDark(t) !== isDark();
   try { if (t === 'system') localStorage.removeItem('theme'); else localStorage.setItem('theme', t); } catch {}
-  applyTheme(t);
+  if (!flip || !btn || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return applyTheme(t);
+  const root = document.documentElement, r = btn.getBoundingClientRect();
+  root.style.setProperty('--sweep-x', `${Math.round(r.left + r.width / 2)}px`);
+  root.classList.add('theme-vt');
+  btn.style.viewTransitionName = 'theme-btn'; // 버튼은 덮이지 않고 해·달이 도는 모습 그대로 보이게
+  document.startViewTransition(() => applyTheme(t)).finished.finally(() => {
+    root.classList.remove('theme-vt'); btn.style.viewTransitionName = '';
+  });
 }
 applyTheme(getTheme());
 // 다른 탭에서 바꾸면 이 탭도 따라간다
 window.addEventListener('storage', (e) => { if (e.key === 'theme' || e.key === null) applyTheme(getTheme()); });
-// 상단바 테마 버튼: 누를 때마다 시스템 → 라이트 → 다크, 아이콘이 지금 테마를 보여준다
-const THEME_NAME = { system: '시스템', light: '라이트', dark: '다크' };
+// 상단바 테마 버튼: 누를 때마다 시스템 → 라이트 → 다크. 작은 하늘 창 안에서 낮엔 해가, 밤엔 달이 떠 있고
+// 낮↔밤이 바뀔 때마다 해·달을 단 바퀴가 같은 방향으로 반 바퀴씩 돈다 (해는 언덕 너머로 지고 달이 떠오름).
+// 시스템을 따를 땐 모서리에 'A' 표시.
 const svgIcon = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const THEME_ICON = { // 고정된 아이콘 문자열만 innerHTML 로 넣는다
-  system: svgIcon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
-  light: svgIcon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
-  dark: svgIcon('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),
-};
+const THEME_NAME = { system: '시스템', light: '라이트', dark: '다크' };
+const THEME_ART = // 고정된 문자열만 innerHTML 로 넣는다
+  '<span class="sky" aria-hidden="true"><span class="stars"></span>'
+  + '<span class="orbit"><span class="sun"></span><span class="moon"></span></span>'
+  + '<span class="cloud"></span><span class="hill"></span></span><span class="auto" aria-hidden="true">A</span>';
 const nextTheme = (t) => THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];
 function paintThemeButton(b, t) {
-  b.innerHTML = THEME_ICON[t];
+  if (!b.firstChild) b.innerHTML = THEME_ART;
+  const night = isDark(t);
+  let turn = Number(b.dataset.turn) || 0;
+  if (!b.dataset.sky) turn = night ? 180 : 0;
+  else if ((b.dataset.sky === 'night') !== night) turn += 180;
+  b.dataset.turn = turn; b.style.setProperty('--turn', `${turn}deg`);
+  b.dataset.sky = night ? 'night' : 'day'; b.dataset.mode = t;
   const label = `화면 테마: ${THEME_NAME[t]} (누르면 ${THEME_NAME[nextTheme(t)]})`;
   b.setAttribute('aria-label', label); b.title = label;
 }
 function themeButton() {
-  const b = el('button', { type: 'button', class: 'theme-btn', onclick: () => setTheme(nextTheme(getTheme())) });
+  const b = el('button', { type: 'button', class: 'theme-btn', onclick: (e) => setTheme(nextTheme(getTheme()), e.currentTarget) });
   paintThemeButton(b, getTheme());
   return b;
 }
