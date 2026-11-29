@@ -243,26 +243,36 @@ document.querySelector('body > .top .cta').before(themeButton()); // 로그아�
 if (standalone()) document.querySelector('body > .top').replaceWith(topbar(null));
 document.getElementById('anon').addEventListener('click', async function () {
   this.disabled = true;
+  forgetMe();
   var r = await fetch('/api/anon', { method: 'POST' });
   if (r.ok) location.href = '/new'; else { this.disabled = false; alert('잠시 후 다시 시도해주세요.'); }
 });
 
 // 상단바는 다른 페이지와 같은 것을 그리고, 로그인돼 있으면 버튼·안내 문구를 내 계정 기준으로 바꾼다
+// 직전 화면에서 본 로그인 상태(app.js cachedMe)가 있으면 응답을 기다리지 않고 바로 그린다 — 페이지 전환이 끊기지 않게
 (function () {
   var root = document.documentElement;
   var done = function () { root.classList.remove('auth-wait'); };
-  setTimeout(done, 1500); // 응답이 늦어도 화면은 보여준다
-  api('/api/me').then(function (r) {
-    var user = r.user;
-    if (!user) return;
-    document.querySelector('body > .top').replaceWith(topbar(user));
+  var menu = document.getElementById('menu'), hint = document.getElementById('hint');
+  var guest = { top: document.querySelector('body > .top'), menu: Array.from(menu.childNodes), hint: Array.from(hint.childNodes) };
+  var paint = function (user) {
+    document.querySelector('body > .top').replaceWith(user ? topbar(user) : guest.top);
+    if (!user) { menu.replaceChildren.apply(menu, guest.menu); hint.replaceChildren.apply(hint, guest.hint); return; }
     var staff = isStaffRole(user);
-    document.getElementById('menu').replaceChildren(
+    menu.replaceChildren(
       staff ? el('a', { class: 'btn primary', href: '/counselor' }, '상담 대기열 보기') : el('a', { class: 'btn primary', href: '/new' }, '새 상담 시작하기'),
       el('a', { class: 'btn', href: '/my' }, '내 상담 보기'));
-    document.getElementById('hint').replaceChildren(...(user.is_anonymous
+    hint.replaceChildren.apply(hint, user.is_anonymous
       ? [el('b', {}, user.nickname), '(으)로 익명 이용 중이에요 · ', el('a', { href: '/signup' }, '회원가입'), '하면 어디서든 기록을 볼 수 있어요']
-      : [el('b', {}, user.nickname), '님으로 로그인돼 있어요 · ', el('button', { type: 'button', class: 'linkish', onclick: logout }, '로그아웃')]));
+      : [el('b', {}, user.nickname), '님으로 로그인돼 있어요 · ', el('button', { type: 'button', class: 'linkish', onclick: logout }, '로그아웃')]);
+  };
+  var known = cachedMe();
+  if (known) paint(known);
+  if (known !== undefined) done();
+  setTimeout(done, 1500); // 응답이 늦어도 화면은 보여준다
+  api('/api/me').then(function (r) {
+    rememberMe(r.user);
+    if (!sameMe(r.user, known)) paint(r.user || null);
   }).catch(function () {}).finally(done);
 })();
 </script>

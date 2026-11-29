@@ -306,3 +306,25 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
   /* 채팅 화면은 입력칸이 아래에 있어 탭 막대를 숨긴다 (위의 '← 내 상담'으로 돌아간다) */
   .pwa body:has(main.chat) .nav { display: none; }
 }
+
+/* ── 페이지 전환 ──
+   여러 페이지로 된 사이트라 브라우저의 페이지 간 View Transitions 를 쓴다 (크롬·엣지·사파리 18.2+).
+   본문은 살짝 떠오르며 바뀌고, 상단바·아래 탭 막대는 제자리에 둔 채 글자만 바뀐다.
+   이름(view-transition-name)은 전환하는 동안에만 붙인다(<html class="vt">, app.js) — 늘 붙어 있으면
+   상단바가 backdrop root 가 돼서 아래 탭 막대의 흐림 효과가 사라진다.
+   지원하지 않는 브라우저는 app.js 가 <html class="vt-fallback"> 을 붙여 새 화면 본문만 부드럽게 띄운다.
+   움직임 줄이기를 켠 기기에선 하지 않는다. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  .vt .top { view-transition-name: ld-top; }
+  ::view-transition-old(root) { animation: vt-out .12s ease-in both; }
+  ::view-transition-new(root) { animation: vt-in .28s cubic-bezier(.2, .8, .2, 1) .04s both; }
+  ::view-transition-group(ld-top), ::view-transition-group(ld-tabs) { animation-duration: .2s; }
+  @keyframes vt-out { to { opacity: 0; } }
+  @keyframes vt-in { from { opacity: 0; transform: translateY(10px); } }
+
+  .vt-fallback body > main, .vt-fallback body > .foot { animation: vt-in .28s cubic-bezier(.2, .8, .2, 1) both; }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 720px) {
+  .vt.pwa .nav { view-transition-name: ld-tabs; } /* 탭 막대는 화면 아래에 따로 붙어 있어 이름을 따로 준다 */
+}

@@ -9,6 +9,32 @@ if (standalone()) {
   if (vp && !/viewport-fit/.test(vp.content)) vp.content += ', viewport-fit=cover';
 }
 
+// 페이지 전환 (top.css 의 View Transitions): 전환하는 동안만 <html class="vt"> 로 상단바·탭 막대에 이름을 붙여 제자리에 둔다
+{
+  const root = document.documentElement;
+  if ('onpagereveal' in window) {
+    addEventListener('pageswap', (e) => { if (e.viewTransition) root.classList.add('vt'); });
+    addEventListener('pagereveal', (e) => {
+      if (!e.viewTransition) { root.classList.remove('vt'); return; }
+      root.classList.add('vt');
+      e.viewTransition.finished.finally(() => root.classList.remove('vt'));
+    });
+  } else {
+    // 지원하지 않는 브라우저: 이 사이트 안에서 넘어왔을 때만 새 화면 본문을 부드럽게 띄운다
+    try { if (new URL(document.referrer).origin === location.origin) root.classList.add('vt-fallback'); } catch {}
+  }
+}
+
+// 로그인 정보를 이 탭에만 잠깐 기억해, 다음 화면에서 응답을 기다리지 않고 상단바를 바로 그린다 (전환 중에 상단바가 비지 않게).
+// 탭을 닫으면 사라지고, 로그인·로그아웃·계정 변경 요청을 보내면 지운다. 응답이 오면 그 값으로 다시 맞춘다.
+const ME_KEY = 'ld-me';
+function cachedMe() {
+  if (/[?&](x|xerr)=/.test(location.search)) return undefined; // X 로그인에서 막 돌아왔으면 기억한 값은 낡았다
+  try { const s = sessionStorage.getItem(ME_KEY); return s == null ? undefined : JSON.parse(s); } catch { return undefined; } }
+function rememberMe(u) { try { sessionStorage.setItem(ME_KEY, JSON.stringify(u || null)); } catch {} }
+function forgetMe() { try { sessionStorage.removeItem(ME_KEY); } catch {} }
+const sameMe = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+
 // 화면 테마: 고른 게 없으면 기기 설정을 따른다(top.css 의 prefers-color-scheme).
 const THEMES = ['system', 'light', 'dark'];
 function getTheme() {
@@ -59,6 +85,7 @@ function themeButton() {
 
 // 공통 헬퍼
 async function api(path, body) {
+  if (body !== undefined && /^\/api\/(login|logout|signup|anon|passkey\/login|account)/.test(path)) forgetMe();
   const r = await fetch(path, body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
@@ -441,7 +468,7 @@ function noteBell(user) {
 }
 
 // 내 정보에서 닉네임·사진을 바꾸면 상단바도 바로 바꾼다
-function refreshWho(u) { document.querySelectorAll('.me-menu').forEach((m) => m.replaceWith(meMenu(u))); }
+function refreshWho(u) { rememberMe(u); document.querySelectorAll('.me-menu').forEach((m) => m.replaceWith(meMenu(u))); }
 
 // 모든 페이지(랜딩 포함)가 같은 상단바를 쓴다
 // 앱 화면에선 메뉴가 화면 아래 탭 막대가 된다 — 탭마다 아이콘
@@ -480,10 +507,10 @@ function topbar(user) {
 }
 
 // 상단바를 그리고 로그인 정보를 돌려준다. need: true(로그인 필요) 또는 역할 배열
+// 직전 화면에서 본 로그인 상태가 있으면 상단바를 먼저 그리고, 응답이 다르면 바꾼다
 async function boot(need) {
-  const me = await api('/api/me');
-  const { user } = me;
-  document.body.prepend(topbar(user));
+  const known = cachedMe();
+  let bar = known === undefined ? null : document.body.insertBefore(topbar(known), document.body.firstChild);
   // 바닥글: 채팅 화면과 홈 화면 앱에선 그리지 않는다 (앱에선 약관·위기 상담 번호가 프로필 메뉴에 있다)
   if (!document.querySelector('main.chat') && !standalone()) {
     document.body.append(el('footer', { class: 'foot' }, el('div', { class: 'foot-in' },
@@ -494,6 +521,11 @@ async function boot(need) {
       crisisLine('help'),
       el('span', {}, '© Love Design'))));
   }
+  const me = await api('/api/me');
+  const { user } = me;
+  rememberMe(user);
+  if (!bar) document.body.prepend(topbar(user));
+  else if (!sameMe(user, known)) bar.replaceWith(topbar(user));
   if (need && !user) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('login'); }
   if (Array.isArray(need) && !need.includes(user.role)) { document.querySelector('main').replaceChildren(el('p', {}, '권한이 없어요.')); throw new Error('role'); }
   return me; // { user, categories, social }
