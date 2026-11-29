@@ -428,4 +428,10 @@ function xButton(text, href) {
   return a;
 }
 
-function fmt(d) { return d ? d.slice(0, 16).replace('T', ' ') : ''; }
+// 서버 시각(UTC)을 이 기기 시간대로 'YYYY-MM-DD HH:MM' — 한국이면 KST
+function fmt(d) {
+  const t = d ? new Date(d) : null;
+  if (!t || isNaN(t)) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}`;
+}

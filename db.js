@@ -4,7 +4,14 @@ const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 
 const url = process.env.DATABASE_URL || 'mysql://root@127.0.0.1:3306/love_design';
-const pool = mysql.createPool({ uri: url, charset: 'utf8mb4', dateStrings: true, connectionLimit: 10 });
+// 시각은 UTC 로 저장하고, 내보낼 때 '2026-11-29T03:12:00Z' 처럼 UTC 표시를 붙인다 — 화면은 보는 사람의 시간대로 바꿔 보여준다
+const utc = (field, next) => {
+  if (field.type !== 'DATETIME' && field.type !== 'TIMESTAMP') return next();
+  const s = field.string();
+  return s && s.replace(' ', 'T') + 'Z';
+};
+const pool = mysql.createPool({ uri: url, charset: 'utf8mb4', dateStrings: true, timezone: 'Z', typeCast: utc, connectionLimit: 10 });
+pool.pool.on('connection', (conn) => conn.query("SET time_zone = '+00:00'")); // NOW()·CURRENT_TIMESTAMP 도 UTC
 
 async function init() {
   const sql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');

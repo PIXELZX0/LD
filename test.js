@@ -188,6 +188,11 @@ test('전체 흐름', async () => {
   assert.ok(late.error);
   const detail = (await anon(`/api/consultations/${cid}`)).body;
   assert.deepEqual(detail.messages.map((m) => m.body), ['첫 메시지', '안녕하세요']);
+  // 시각은 UTC 표시(Z)를 달고 오고, 실제 지금 시각과 맞아야 화면이 보는 사람 시간대로 바꿀 수 있다
+  for (const m of detail.messages) {
+    assert.match(m.created_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/);
+    assert.ok(Math.abs(Date.now() - Date.parse(m.created_at)) < 5 * 60 * 1000, `메시지 시각이 UTC 여야 함: ${m.created_at}`);
+  }
   [s1, s2, s3].forEach((s) => s.close());
 });
 
