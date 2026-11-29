@@ -206,94 +206,7 @@
     from { opacity: .9; transform: translate(-50%, -50%) translate(0, 0) scale(1) rotate(0deg); }
     to   { opacity: 0;  transform: translate(-50%, -50%) translate(var(--tx, 0px), var(--ty, -40px)) scale(.4) rotate(var(--rot, 0deg)); }
   }
-  /* ── 하늘 배경 ──
-     낮엔 하늘색 하늘에 해·구름, 밤엔 남색 하늘에 초승달·별·별똥별. 해와 달은 화면 아래 가운데를 축으로 한 큰 바퀴(.orbit)에
-     마주 달려 있어, 테마가 낮↔밤으로 바뀌면 바퀴가 시계 방향으로 반 바퀴 돈다 — 해는 오른쪽 언덕 너머로 지고 달이 왼쪽에서 떠오른다.
-     data-sky·--turn 은 app.js paintSky. 하늘·언덕 색은 바로 바뀐다 (화면 전체가 돌며 덮이는 전환은 top.css theme-sweep). */
-  .scene {
-    position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
-    --R: 64vh; --tilt: 18deg; --ease-turn: cubic-bezier(.55, 0, .25, 1);
-    background: linear-gradient(#d5ebff, #eaf5ff 34%, #fff7ee 74%, #fff4ea);
-  }
-  @supports (height: 1svh) { .scene { --R: 64svh; } }
-  @media (min-width: 900px) { .scene { --tilt: 26deg; } } /* 넓은 화면에선 로고 오른쪽 옆에 */
-  .scene[data-sky="night"] { background: linear-gradient(#060920, #11163a 46%, #241d42 82%, #2c2142); }
-  .scene .orbit {
-    position: absolute; left: 50%; top: 100%; width: 0; height: 0;
-    transform: rotate(var(--turn, 0deg)); transition: transform 1.4s var(--ease-turn);
-  }
-  .scene .sun, .scene .moon { position: absolute; left: 0; top: 0; width: 1em; height: 1em; margin: -.5em; border-radius: 50%; }
-  .scene .sun {
-    font-size: clamp(110px, 20vmin, 190px);
-    transform: rotate(var(--tilt)) translateY(calc(var(--R) * -1)) rotate(calc(var(--tilt) * -1));
-    background: radial-gradient(circle at 40% 38%, #fffbe6, #ffe28c 42%, #ffc062 72%, #ffa070);
-    box-shadow: 0 0 .35em .1em rgb(255 206 120 / .5), 0 0 .9em .4em rgb(255 190 140 / .22);
-  }
-  .scene .sun::before { /* 천천히 도는 햇살 */
-    content: ''; position: absolute; inset: -55%; border-radius: 50%;
-    background: repeating-conic-gradient(rgb(255 205 110 / .2) 0 5deg, transparent 5deg 15deg);
-    -webkit-mask-image: radial-gradient(closest-side, transparent 45%, #000 52%, transparent);
-    mask-image: radial-gradient(closest-side, transparent 45%, #000 52%, transparent);
-  }
-  .scene .moon { /* 축 반대편에 거꾸로 달려 반 바퀴 돈 뒤 바로 선 초승달이 된다 */
-    font-size: clamp(90px, 16vmin, 150px);
-    transform: rotate(calc(var(--tilt) + 180deg)) translateY(calc(var(--R) * -1)) rotate(calc(var(--tilt) * -1));
-    box-shadow: inset -.3em -.05em 0 0 #f7efd4;
-    filter: drop-shadow(0 0 .18em rgb(255 238 190 / .45));
-  }
-  .scene .stars, .scene .stars::after {
-    position: absolute; inset: 0 0 22% 0; opacity: 0; transition: opacity .8s .3s;
-    background-image: /* 칸 크기를 서로 어긋나게 해 격자로 보이지 않게 */
-      radial-gradient(1.6px 1.6px at 24px 38px, #fff 50%, transparent),
-      radial-gradient(1.2px 1.2px at 150px 96px, #fff 50%, transparent),
-      radial-gradient(1px 1px at 90px 170px, #fff 50%, transparent),
-      radial-gradient(1.4px 1.4px at 200px 60px, #fffbe8 50%, transparent),
-      radial-gradient(1px 1px at 60px 120px, #fff 50%, transparent),
-      radial-gradient(1.8px 1.8px at 300px 210px, #fff 50%, transparent),
-      radial-gradient(1px 1px at 410px 30px, #dfe8ff 50%, transparent);
-    background-size: 233px 197px, 313px 251px, 173px 229px, 271px 211px, 191px 163px, 421px 347px, 487px 389px;
-    -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent);
-  }
-  .scene .stars::after { content: ''; inset: 0; opacity: 1; transition: none; background-position: 80px 50px, 30px 140px, 120px 20px, 10px 90px, 100px 70px, 170px 30px, 60px 200px; }
-  .scene .shoot { /* 별똥별 — 밤에 가끔 */
-    position: absolute; top: 14%; left: 68%; width: 130px; height: 1.5px; border-radius: 2px; opacity: 0;
-    background: linear-gradient(90deg, #fff, rgb(255 255 255 / 0));
-  }
-  .scene .cloud {
-    position: absolute; width: 1em; height: .3em; border-radius: .3em; background: #fff; opacity: .92;
-    box-shadow: 0 .06em .14em rgb(150 180 210 / .18); transition: opacity .6s;
-  }
-  .scene .cloud::before, .scene .cloud::after { content: ''; position: absolute; border-radius: 50%; background: inherit; }
-  .scene .cloud::before { left: .18em; top: -.2em; width: .38em; height: .38em; }
-  .scene .cloud::after { left: .44em; top: -.3em; width: .42em; height: .46em; }
-  .scene .c1 { font-size: clamp(90px, 14vmin, 150px); left: 9%; top: 19%; }
-  .scene .c2 { font-size: clamp(60px, 9vmin, 100px); right: 10%; top: 34%; opacity: .8; }
-  .scene .hills { position: absolute; left: 0; bottom: 0; width: 100%; height: clamp(90px, 17vh, 180px); display: block; }
-  .scene .hills .back { fill: #e3efd8; }
-  .scene .hills .front { fill: #d2e6c4; }
-  .scene[data-sky="night"] .hills .back { fill: #1b1932; }
-  .scene[data-sky="night"] .hills .front { fill: #121122; }
-  .scene[data-sky="night"] .stars { opacity: 1; }
-  .scene[data-sky="night"] .cloud { opacity: 0; transition-duration: .3s; }
-  footer { color: var(--muted); } /* 언덕 위에서도 읽히게 */
-  @media (prefers-reduced-motion: no-preference) {
-    .scene .sun::before { animation: spin 80s linear infinite; }
-    .scene .c1 { animation: drift 46s ease-in-out infinite alternate; }
-    .scene .c2 { animation: drift 38s ease-in-out -12s infinite alternate-reverse; }
-    .scene[data-sky="night"] .stars::after { animation: twinkle 3.2s ease-in-out infinite alternate; }
-    .scene[data-sky="night"] .shoot { animation: shoot 11s ease-in 2s infinite; }
-    @keyframes spin { to { rotate: 360deg; } }
-    @keyframes drift { to { translate: 6vw 0; } }
-    @keyframes twinkle { to { opacity: .3; } }
-    @keyframes shoot {
-      0%, 90% { opacity: 0; transform: rotate(-24deg) translateX(0); }
-      91% { opacity: 1; }
-      97%, 100% { opacity: 0; transform: rotate(-24deg) translateX(-300px); }
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .scene .orbit, .scene .stars { transition: none; }
-  }
+  footer { color: var(--muted); } /* 언덕 위에서도 읽히게 (하늘 배경은 top.css .scene) */
 </style>
 </head>
 <body>
@@ -305,16 +218,7 @@
     <a class="cta" href="/signup">회원가입</a>
   </div></header>
 
-  <div class="scene sky-scene" aria-hidden="true">
-    <div class="stars"></div><div class="shoot"></div>
-    <div class="orbit"><div class="sun"></div><div class="moon"></div></div>
-    <div class="cloud c1"></div><div class="cloud c2"></div>
-    <svg class="hills" viewBox="0 0 1440 180" preserveAspectRatio="none">
-      <path class="back" d="M0 70C180 20 360 30 560 78S940 128 1110 70 1360 20 1440 40V180H0Z"/>
-      <path class="front" d="M0 120C200 80 380 92 600 128S1000 150 1180 112 1380 82 1440 96V180H0Z"/>
-    </svg>
-  </div>
-  <script>paintSky(document.querySelector('.sky-scene'));</script>
+  <script>document.currentScript.replaceWith(skyScene('land')); // 하늘 배경 (app.js)</script>
   <div class="glow" aria-hidden="true"></div>
   <main>
     <div class="stage"><h1 class="ld">LD<span class="heart" aria-hidden="true">♡</span></h1></div>

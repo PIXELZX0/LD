@@ -369,6 +369,111 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
   .pwa body:has(main.chat) .nav { display: none; }
 }
 
+/* ── 하늘 배경 (app.js skyScene) ──
+   낮엔 하늘색 하늘에 해·구름·초록 언덕, 밤엔 남색 하늘에 초승달·별·별똥별·어두운 언덕.
+   해와 달은 한 축(.orbit)에 마주 달려 있어, 테마가 낮↔밤으로 바뀌면 테마 버튼처럼 시계 방향으로 반 바퀴 돈다
+   (해는 오른쪽으로 지고 달이 왼쪽에서 떠오른다). data-sky·--turn 은 app.js paintSky.
+   하늘·언덕 색은 바로 바뀐다 — 화면 전체가 돌며 덮이는 전환은 아래 theme-sweep.
+   .land = 랜딩: 하늘이 화면 가득, 축은 화면 아래 가운데, 큰 해가 로고 옆.
+   .page = 나머지 페이지: 하늘이 위에서 바탕색으로 옅어지고, 작은 해·달이 오른쪽 위, 언덕은 낮게. */
+.scene {
+  position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+  --ease-turn: cubic-bezier(.55, 0, .25, 1);
+}
+.scene.land {
+  --R: 64vh; --tilt: 18deg; --px: 50%; --py: 100%; --sun: clamp(110px, 20vmin, 190px); --moon: clamp(90px, 16vmin, 150px);
+  background: linear-gradient(#d5ebff, #eaf5ff 34%, #fff7ee 74%, #fff4ea);
+}
+@supports (height: 1svh) { .scene.land { --R: 64svh; } }
+@media (min-width: 900px) { .scene.land { --tilt: 26deg; } } /* 넓은 화면에선 로고 오른쪽 옆에 */
+.scene.land[data-sky="night"] { background: linear-gradient(#060920, #11163a 46%, #241d42 82%, #2c2142); }
+.scene.page {
+  --R: calc(52vh + 60px); --tilt: 0deg; --px: calc(100% - clamp(64px, 12vw, 200px)); --py: calc(var(--R) + 150px); /* 반대편 해·달은 화면 아래로 숨는다 */
+  --sun: clamp(64px, 9vmin, 104px); --moon: clamp(54px, 8vmin, 90px);
+  background: linear-gradient(#d5ebff, #eaf5ff 22%, #fff8f1 48%, var(--bg) 72%);
+}
+.scene.page[data-sky="night"] { background: linear-gradient(#060920, #11163a 26%, #1d1835 50%, var(--bg) 78%); }
+.scene .orbit {
+  position: absolute; left: var(--px); top: var(--py); width: 0; height: 0;
+  transform: rotate(var(--turn, 0deg)); transition: transform 1.4s var(--ease-turn);
+}
+.scene .sun, .scene .moon { position: absolute; left: 0; top: 0; width: 1em; height: 1em; margin: -.5em; border-radius: 50%; }
+.scene .sun {
+  font-size: var(--sun);
+  transform: rotate(var(--tilt)) translateY(calc(var(--R) * -1)) rotate(calc(var(--tilt) * -1));
+  background: radial-gradient(circle at 40% 38%, #fffbe6, #ffe28c 42%, #ffc062 72%, #ffa070);
+  box-shadow: 0 0 .35em .1em rgb(255 206 120 / .5), 0 0 .9em .4em rgb(255 190 140 / .22);
+}
+.scene .sun::before { /* 천천히 도는 햇살 */
+  content: ''; position: absolute; inset: -55%; border-radius: 50%;
+  background: repeating-conic-gradient(rgb(255 205 110 / .2) 0 5deg, transparent 5deg 15deg);
+  -webkit-mask-image: radial-gradient(closest-side, transparent 45%, #000 52%, transparent);
+  mask-image: radial-gradient(closest-side, transparent 45%, #000 52%, transparent);
+}
+.scene .moon { /* 축 반대편에 거꾸로 달려 반 바퀴 돈 뒤 바로 선 초승달이 된다 */
+  font-size: var(--moon);
+  transform: rotate(calc(var(--tilt) + 180deg)) translateY(calc(var(--R) * -1)) rotate(calc(var(--tilt) * -1));
+  box-shadow: inset -.3em -.05em 0 0 #f7efd4;
+  filter: drop-shadow(0 0 .18em rgb(255 238 190 / .45));
+}
+.scene .stars, .scene .stars::after {
+  position: absolute; inset: 0 0 22% 0; opacity: 0; transition: opacity .8s .3s;
+  background-image: /* 칸 크기를 서로 어긋나게 해 격자로 보이지 않게 */
+    radial-gradient(1.6px 1.6px at 24px 38px, #fff 50%, transparent),
+    radial-gradient(1.2px 1.2px at 150px 96px, #fff 50%, transparent),
+    radial-gradient(1px 1px at 90px 170px, #fff 50%, transparent),
+    radial-gradient(1.4px 1.4px at 200px 60px, #fffbe8 50%, transparent),
+    radial-gradient(1px 1px at 60px 120px, #fff 50%, transparent),
+    radial-gradient(1.8px 1.8px at 300px 210px, #fff 50%, transparent),
+    radial-gradient(1px 1px at 410px 30px, #dfe8ff 50%, transparent);
+  background-size: 233px 197px, 313px 251px, 173px 229px, 271px 211px, 191px 163px, 421px 347px, 487px 389px;
+  -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent);
+}
+.scene.page .stars { bottom: 40%; }
+.scene .stars::after { content: ''; inset: 0; opacity: 1; transition: none; background-position: 80px 50px, 30px 140px, 120px 20px, 10px 90px, 100px 70px, 170px 30px, 60px 200px; }
+.scene .shoot { /* 별똥별 — 밤에 가끔 */
+  position: absolute; top: 14%; left: 68%; width: 130px; height: 1.5px; border-radius: 2px; opacity: 0;
+  background: linear-gradient(90deg, #fff, rgb(255 255 255 / 0));
+}
+.scene .cloud {
+  position: absolute; width: 1em; height: .3em; border-radius: .3em; background: #fff; opacity: .92;
+  box-shadow: 0 .06em .14em rgb(150 180 210 / .18); transition: opacity .6s;
+}
+.scene .cloud::before, .scene .cloud::after { content: ''; position: absolute; border-radius: 50%; background: inherit; }
+.scene .cloud::before { left: .18em; top: -.2em; width: .38em; height: .38em; }
+.scene .cloud::after { left: .44em; top: -.3em; width: .42em; height: .46em; }
+.scene.land .c1 { font-size: clamp(90px, 14vmin, 150px); left: 9%; top: 19%; }
+.scene.land .c2 { font-size: clamp(60px, 9vmin, 100px); right: 10%; top: 34%; opacity: .8; }
+.scene.page .c1 { font-size: clamp(64px, 8vmin, 100px); left: 4%; top: 104px; opacity: .8; }
+.scene.page .c2 { font-size: clamp(44px, 6vmin, 70px); right: calc(clamp(64px, 12vw, 200px) + 40px); top: 190px; opacity: .7; }
+body:has(main.chat) .scene .cloud { display: none; } /* 채팅 머리글('← 내 상담')을 가리지 않게 */
+.scene .hills { position: absolute; left: 0; bottom: 0; width: 100%; height: clamp(90px, 17vh, 180px); display: block; }
+.scene.page .hills { height: clamp(44px, 8vh, 80px); opacity: .7; }
+.scene .hills .back { fill: #e3efd8; }
+.scene .hills .front { fill: #d2e6c4; }
+.scene[data-sky="night"] .hills .back { fill: #1b1932; }
+.scene[data-sky="night"] .hills .front { fill: #121122; }
+.scene[data-sky="night"] .stars { opacity: 1; }
+.scene[data-sky="night"] .cloud { opacity: 0; transition-duration: .3s; }
+@media (prefers-reduced-motion: no-preference) {
+  .scene .sun::before { animation: sky-spin 80s linear infinite; }
+  .scene .c1 { animation: sky-drift 46s ease-in-out infinite alternate; }
+  .scene .c2 { animation: sky-drift 38s ease-in-out -12s infinite alternate-reverse; }
+  .scene[data-sky="night"] .stars::after { animation: sky-twinkle 3.2s ease-in-out infinite alternate; }
+  .scene[data-sky="night"] .shoot { animation: sky-shoot 11s ease-in 2s infinite; }
+  @keyframes sky-spin { to { rotate: 360deg; } }
+  @keyframes sky-drift { to { translate: 6vw 0; } }
+  @keyframes sky-twinkle { to { opacity: .3; } }
+  @keyframes sky-shoot {
+    0%, 90% { opacity: 0; transform: rotate(-24deg) translateX(0); }
+    91% { opacity: 1; }
+    97%, 100% { opacity: 0; transform: rotate(-24deg) translateX(-300px); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene .orbit, .scene .stars { transition: none; }
+}
+
 /* ── 페이지 전환 ──
    여러 페이지로 된 사이트라 브라우저의 페이지 간 View Transitions 를 쓴다 (크롬·엣지·사파리 18.2+).
    본문은 살짝 떠오르며 바뀌고, 상단바·아래 탭 막대는 제자리에 둔 채 글자만 바뀐다.

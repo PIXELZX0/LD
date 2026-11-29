@@ -93,6 +93,18 @@ function paintSky(e, night = isDark()) {
   e.dataset.turn = turn; e.style.setProperty('--turn', `${turn}deg`);
   e.dataset.sky = night ? 'night' : 'day';
 }
+// 하늘 배경 (top.css .scene): 'land' 는 랜딩, 'page' 는 나머지 페이지. 고정된 문자열만 innerHTML 로 넣는다.
+function skyScene(kind) {
+  const s = el('div', { class: `scene sky-scene ${kind}`, 'aria-hidden': 'true' });
+  s.innerHTML = '<div class="stars"></div><div class="shoot"></div>'
+    + '<div class="orbit"><div class="sun"></div><div class="moon"></div></div>'
+    + '<div class="cloud c1"></div><div class="cloud c2"></div>'
+    + '<svg class="hills" viewBox="0 0 1440 180" preserveAspectRatio="none">'
+    + '<path class="back" d="M0 70C180 20 360 30 560 78S940 128 1110 70 1360 20 1440 40V180H0Z"/>'
+    + '<path class="front" d="M0 120C200 80 380 92 600 128S1000 150 1180 112 1380 82 1440 96V180H0Z"/></svg>';
+  paintSky(s);
+  return s;
+}
 function paintThemeButton(b, t) {
   if (!b.firstChild) b.innerHTML = THEME_ART;
   paintSky(b, isDark(t)); b.dataset.mode = t;
@@ -531,6 +543,7 @@ function topbar(user) {
 // 상단바를 그리고 로그인 정보를 돌려준다. need: true(로그인 필요) 또는 역할 배열
 // 직전 화면에서 본 로그인 상태가 있으면 상단바를 먼저 그리고, 응답이 다르면 바꾼다
 async function boot(need) {
+  if (!document.querySelector('.sky-scene')) document.body.prepend(skyScene('page'));
   const known = cachedMe();
   let bar = known === undefined ? null : document.body.insertBefore(topbar(known), document.body.firstChild);
   // 바닥글: 채팅 화면과 홈 화면 앱에선 그리지 않는다 (앱에선 약관·위기 상담 번호가 프로필 메뉴에 있다)
