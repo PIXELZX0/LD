@@ -92,17 +92,112 @@ function paintSky(e, night = isDark()) {
   else if ((e.dataset.sky === 'night') !== night) turn += 180;
   e.dataset.turn = turn; e.style.setProperty('--turn', `${turn}deg`);
   e.dataset.sky = night ? 'night' : 'day';
+  if (night) e.drawStars?.();
 }
 // 하늘 배경 (top.css .scene): 'land' 는 랜딩, 'page' 는 나머지 페이지. 고정된 문자열만 innerHTML 로 넣는다.
+// 구름은 SVG 로: 둥근 덩어리를 프랙탈 잡음으로 일그러뜨려(feDisplacementMap) 가장자리를 몽글몽글하게 하고,
+// 같은 잡음에 빛을 비춰(feDiffuseLighting) 결을 입힌 뒤, 위는 희고 아래는 그늘진 색(top.css --cl-*)으로 칠한다.
+const CLOUD_FILTER = (id, seed, freq, scale) => `<filter id="${id}" x="-25%" y="-45%" width="150%" height="190%" color-interpolation-filters="sRGB">`
+  + `<feTurbulence type="fractalNoise" baseFrequency="${freq}" numOctaves="5" seed="${seed}" result="n"/>`
+  + `<feDisplacementMap in="SourceGraphic" in2="n" scale="${scale}" xChannelSelector="R" yChannelSelector="G" result="d"/>`
+  + '<feGaussianBlur in="d" stdDeviation="2.6" result="b"/>'
+  + '<feDiffuseLighting in="n" surfaceScale="2" lighting-color="#fff" result="l"><feDistantLight azimuth="270" elevation="58"/></feDiffuseLighting>'
+  + '<feComposite in="b" in2="l" operator="arithmetic" k1=".3" k2=".74" result="t"/>'
+  + '<feComposite in="t" in2="b" operator="in"/></filter>';
+const CLOUD_PUFFS = { // viewBox 0 0 400 180 안의 덩어리들 (아래쪽은 평평하게 — 뭉게구름 밑면)
+  a: [[120, 112, 42], [180, 86, 58], [250, 96, 50], [305, 118, 34], [80, 126, 26]],
+  b: [[140, 108, 40], [205, 92, 50], [268, 112, 36]],
+  c: [[110, 118, 30], [165, 104, 40], [225, 100, 44], [285, 116, 32]],
+};
+const cloudSvg = (cls, puffs, filter) => `<svg class="cloud ${cls}" viewBox="0 0 400 180"><g filter="url(#${filter})" fill="url(#sky-cl-shade)">`
+  + puffs.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')
+  + `<ellipse cx="${(puffs[0][0] + puffs[puffs.length - 1][0]) / 2}" cy="128" rx="${(puffs[puffs.length - 1][0] - puffs[0][0]) / 2 + 30}" ry="20"/></g></svg>`;
 function skyScene(kind) {
   const s = el('div', { class: `scene sky-scene ${kind}`, 'aria-hidden': 'true' });
-  s.innerHTML = '<div class="stars"></div><div class="shoot"></div>'
-    + '<div class="cloud c1"></div><div class="cloud c2"></div>'
+  s.innerHTML = '<canvas class="stars"></canvas><div class="twinkle"></div><div class="shoot"></div>'
+    + '<svg class="sky-defs" width="0" height="0"><defs>'
+    + '<linearGradient id="sky-cl-shade" gradientUnits="userSpaceOnUse" x1="0" y1="30" x2="0" y2="150">'
+    + '<stop class="cl-top" offset="0"/><stop class="cl-mid" offset=".55"/><stop class="cl-base" offset="1"/></linearGradient>'
+    + CLOUD_FILTER('sky-cl1', 4, '.013', 36) + CLOUD_FILTER('sky-cl2', 11, '.016', 30) + CLOUD_FILTER('sky-cl3', 23, '.015', 32)
+    + '</defs></svg>'
+    + cloudSvg('c1', CLOUD_PUFFS.a, 'sky-cl1') + cloudSvg('c2', CLOUD_PUFFS.b, 'sky-cl2') + cloudSvg('c3', CLOUD_PUFFS.c, 'sky-cl3')
     + '<svg class="hills" viewBox="0 0 1440 180" preserveAspectRatio="none">'
     + '<path class="back" d="M0 70C180 20 360 30 560 78S940 128 1110 70 1360 20 1440 40V180H0Z"/>'
     + '<path class="front" d="M0 120C200 80 380 92 600 128S1000 150 1180 112 1380 82 1440 96V180H0Z"/></svg>';
+  s.drawStars = () => { // 밤이 처음 될 때 한 번 그리고, 창 크기가 바뀌면 다시 그린다
+    if (s.dataset.stars) return;
+    s.dataset.stars = '1';
+    starfield(s, kind);
+    let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => starfield(s, kind), 200); });
+  };
   paintSky(s);
   return s;
+}
+// 밤하늘: 어두운 별이 대부분이고 밝은 별은 드문 실제 하늘처럼, 색도 푸른빛·흰빛·노란빛·주황빛을 섞고,
+// 비스듬한 은하수(옅은 빛 구름 + 촘촘한 잔별 + 어두운 먼지 띠)를 캔버스에 한 번 그린다. 시드를 고정해 늘 같은 하늘.
+// 밝은 별 몇 개는 따로 떠서 저마다 다른 박자로 반짝인다 (.twinkle).
+function starfield(s, kind) {
+  const c = s.querySelector('canvas.stars'), tw = s.querySelector('.twinkle');
+  const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  const H = h * (kind === 'land' ? .8 : .55); // 별이 보이는 높이 (그 아래는 top.css 마스크로 옅어진다)
+  c.width = Math.round(w * dpr); c.height = Math.round(H * dpr);
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  let seed = 20261130;
+  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  const gauss = () => (rnd() + rnd() + rnd() - 1.5) / 1.5;
+  const tint = () => { const r = rnd(); return r < .5 ? '255,255,255' : r < .72 ? '206,220,255' : r < .9 ? '255,242,214' : '255,212,170'; };
+  // 은하수 띠: 왼쪽 아래에서 오른쪽 위로
+  const ax = -.1 * w, ay = .95 * H, bx = 1.1 * w, by = .02 * H;
+  const len = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / len, uy = (by - ay) / len, nx = -uy, ny = ux;
+  const band = Math.max(70, Math.min(w, H) * .17);
+  const along = (t, off) => [ax + ux * len * t + nx * off, ay + uy * len * t + ny * off];
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 70; i++) {
+    const [x, y] = along(rnd(), gauss() * band * .7), r = band * (.5 + rnd() * 1.1);
+    const core = rnd() < .35;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, core ? 'rgba(255,232,205,.05)' : 'rgba(150,170,255,.04)'); gr.addColorStop(1, 'rgba(150,170,255,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  g.globalCompositeOperation = 'destination-out'; // 먼지 띠
+  for (let i = 0; i < 26; i++) {
+    const [x, y] = along(rnd(), gauss() * band * .25), r = band * (.2 + rnd() * .45);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(0,0,0,.5)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  g.globalCompositeOperation = 'source-over';
+  const dot = (x, y, r, a, col) => {
+    if (r < .7) { g.fillStyle = `rgba(${col},${a})`; g.fillRect(x, y, r * 1.4, r * 1.4); return; }
+    g.fillStyle = `rgba(${col},${a})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    if (r > 1.3) { // 밝은 별은 둘레가 번져 보인다
+      const gr = g.createRadialGradient(x, y, 0, x, y, r * 4);
+      gr.addColorStop(0, `rgba(${col},${a * .25})`); gr.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = gr; g.fillRect(x - r * 4, y - r * 4, r * 8, r * 8);
+    }
+  };
+  const n = Math.round(w * H / 650);
+  for (let i = 0; i < n; i++) {
+    const m = rnd() ** 12; // 대부분 아주 흐리고 드물게 밝다
+    dot(rnd() * w, rnd() * H, .3 + m * 1.5, .18 + m * .72 + rnd() ** 2 * .3, tint());
+  }
+  for (let i = 0; i < n * .9; i++) { // 은하수의 잔별
+    const [x, y] = along(rnd(), gauss() * band * .8);
+    dot(x, y, .3 + rnd() ** 4 * .5, .15 + rnd() * .35, rnd() < .6 ? '255,255,255' : '255,238,215');
+  }
+  tw.replaceChildren();
+  const m = Math.max(5, Math.round(w * H / 120000));
+  for (let i = 0; i < m; i++) {
+    const t = el('i');
+    t.style.setProperty('left', `${(rnd() * 100).toFixed(2)}%`);
+    t.style.setProperty('top', `${(rnd() * H).toFixed(1)}px`);
+    t.style.setProperty('--sz', `${(1.1 + rnd() ** 2 * 1.3).toFixed(2)}px`);
+    t.style.setProperty('--col', `rgb(${tint()})`);
+    t.style.setProperty('--dur', `${(2.2 + rnd() * 3.5).toFixed(2)}s`);
+    t.style.setProperty('--delay', `${(-rnd() * 6).toFixed(2)}s`);
+    tw.append(t);
+  }
 }
 function paintThemeButton(b, t) {
   if (!b.firstChild) b.innerHTML = THEME_ART;
