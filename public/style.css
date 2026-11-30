@@ -402,3 +402,23 @@ dialog.sheet.wide { width: min(760px, calc(100% - 32px)); }
 .rules > li > span { color: var(--muted); font-size: .9rem; }
 .rule-act .btn { flex: 1; }
 .rule-act .btn.primary { flex: 2; }
+
+/* ── 상담사 면접 (interviews.html · interview.html) ── */
+.itv-when { margin-top: 10px; font-size: .92rem; }
+.itv-when .muted { margin-top: 4px; }
+.itv-eval { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--tint); }
+.itv-eval p { flex-basis: 100%; margin: 0; font-size: .92rem; }
+.itv-eval .muted { flex-basis: 100%; margin: 0; font-size: .8rem; }
+.itv-intro { margin-top: 10px; }
+.itv-intro summary { cursor: pointer; font-size: .88rem; font-weight: 600; color: var(--muted); }
+.itv-intro p { margin: 8px 0 0; font-size: .95rem; }
+.card.itv-mine { border-color: var(--rose-soft); }
+.tag.pass { background: var(--rose-soft); color: var(--rose-ink); }
+.tag.hold { background: var(--warn-bg); color: var(--warn-ink); }
+fieldset.verdict { display: flex; flex-wrap: wrap; gap: 8px 18px; border: 0; padding: 0; margin: 0; }
+fieldset.verdict legend { font-size: .88rem; font-weight: 600; margin-bottom: 6px; padding: 0; }
+fieldset.verdict label.check { flex: none; }
+dialog.sheet textarea.short { min-height: 96px; }
+.apply-itv { margin-top: 8px; display: grid; gap: 4px; }
+.apply-itv .actions { margin-top: 6px; }
+.itv-head { display: contents; } /* 안내 줄도 메시지 목록의 한 줄처럼 가운데에 */

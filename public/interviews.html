@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>면접 · Love Design</title>
+<meta name="theme-color" content="#e14b62">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Love Design">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js"></script>
+</head>
+<body>
+<main class="wrap">
+  <div class="page-head">
+    <span class="eyebrow">INTERVIEW</span>
+    <h1>상담사 면접</h1>
+    <p class="sub" id="sub">상담사 지원서를 읽고 면접 일정을 잡아요. 면접은 면접실에서 지원자와 1:1 채팅으로 보고, 끝나면 평가를 남겨 주세요. 승인·거절은 관리자가 평가를 보고 정해요.</p>
+  </div>
+  <label class="check" id="mineBox" hidden><input type="checkbox" id="mineOnly"> 내가 맡은 면접만 보기</label>
+  <section>
+    <h2>면접 예정 <span class="count" id="nI">0</span></h2>
+    <div class="list" id="listI"></div>
+  </section>
+  <section>
+    <h2>서류 심사중 <span class="count" id="nP">0</span></h2>
+    <div class="list" id="listP"></div>
+  </section>
+  <section>
+    <h2>심사 끝남 <span class="count" id="nD">0</span></h2>
+    <div class="list" id="listD"></div>
+  </section>
+</main>
+<dialog class="sheet" id="schedDlg" aria-labelledby="schedH">
+  <form id="schedF">
+    <div class="row"><h2 id="schedH">면접 잡기</h2><button type="button" class="x" data-close aria-label="닫기">×</button></div>
+    <p class="muted" id="schedWho"></p>
+    <label id="ivBox" hidden>면접관 <select name="interviewer"></select></label>
+    <label>날짜·시간 <input type="datetime-local" name="at" required></label>
+    <label><span>지원자에게 보낼 안내 <span class="muted">(선택)</span></span>
+      <textarea name="note" class="short" maxlength="500" placeholder="예: 시간이 되면 면접실에서 채팅으로 30분쯤 이야기해요. 상담 경험과 지원 동기를 여쭤볼게요."></textarea></label>
+    <p class="muted">지원자에게 알림이 가고, 내 상담 화면에 일정과 면접실 입구가 보여요.</p>
+    <p class="err" id="schedErr"></p>
+    <button class="btn primary">저장</button>
+  </form>
+</dialog>
+<dialog class="sheet" id="evalDlg" aria-labelledby="evalH">
+  <form id="evalF">
+    <div class="row"><h2 id="evalH">면접 평가</h2><button type="button" class="x" data-close aria-label="닫기">×</button></div>
+    <p class="muted" id="evalWho"></p>
+    <fieldset class="stars"><legend>점수</legend>
+      <input type="radio" name="score" value="5" id="s5"><label for="s5" title="5점">★</label>
+      <input type="radio" name="score" value="4" id="s4"><label for="s4" title="4점">★</label>
+      <input type="radio" name="score" value="3" id="s3"><label for="s3" title="3점">★</label>
+      <input type="radio" name="score" value="2" id="s2"><label for="s2" title="2점">★</label>
+      <input type="radio" name="score" value="1" id="s1"><label for="s1" title="1점">★</label>
+    </fieldset>
+    <fieldset class="verdict"><legend>추천</legend>
+      <label class="check"><input type="radio" name="verdict" value="pass"> 합격 추천</label>
+      <label class="check"><input type="radio" name="verdict" value="hold"> 보류</label>
+      <label class="check"><input type="radio" name="verdict" value="fail"> 불합격 추천</label>
+    </fieldset>
+    <label><span>면접 의견 <span class="muted">(관리자·면접관만 봐요)</span></span>
+      <textarea name="comment" maxlength="2000" placeholder="공감·경청 태도&#10;상담 경험·지원 동기&#10;우려되는 점"></textarea></label>
+    <p class="err" id="evalErr"></p>
+    <button class="btn primary">평가 저장</button>
+  </form>
+</dialog>
+<script>
+let me, data = { rows: [], interviewers: [] };
+// datetime-local 입력칸 값 ↔ 서버 시각(UTC ISO)
+const p2 = (n) => String(n).padStart(2, '0');
+const localInput = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+const mineOf = (a) => a.interview?.interviewer_id === me.id;
+const act = (fn) => async () => { try { await fn(); } catch (x) { alert(x.message); } load(); };
+
+function evalLine(iv) {
+  if (!iv?.evaluated_at) return null;
+  return el('div', { class: 'itv-eval' }, stars(iv.score), el('span', { class: 'tag ' + iv.verdict }, VERDICT[iv.verdict]),
+    iv.comment ? el('p', { class: 'pre' }, iv.comment) : null,
+    el('div', { class: 'muted' }, `${iv.interviewer_name || '면접관'} · ${fmt(iv.evaluated_at)}`));
+}
+function card(a) {
+  const iv = a.interview;
+  const mine = mineOf(a), boss = me.role === 'admin';
+  const open = a.status === 'pending' || a.status === 'interview';
+  const intro = el('details', { class: 'itv-intro' }, el('summary', {}, '지원서 보기'), el('p', { class: 'pre' }, a.intro));
+  const btns = [
+    iv && (mine || boss) ? el('a', { class: 'btn sm' + (a.status === 'interview' && mine ? ' primary' : ''), href: '/interview?id=' + a.id }, a.status === 'interview' ? '면접실 들어가기' : '면접 기록') : null,
+    a.status === 'pending' ? el('button', { class: 'btn sm primary', onclick: () => openSched(a) }, boss ? '면접 잡기' : '내가 면접 보기') : null,
+    a.status === 'interview' && (mine || boss) ? el('button', { class: 'btn sm', onclick: () => openSched(a) }, boss ? '일정·면접관 바꾸기' : '일정 바꾸기') : null,
+    a.status === 'interview' && (mine || boss) ? el('button', { class: 'btn sm', onclick: () => openEval(a) }, iv.evaluated_at ? '평가 고치기' : '평가 남기기') : null,
+    open && boss ? el('button', { class: 'btn sm', onclick: act(() => decide(a, 'approve')) }, '승인') : null,
+    open && boss ? el('button', { class: 'btn sm', onclick: act(() => decide(a, 'reject')) }, '거절') : null,
+  ].filter(Boolean);
+  return el('div', { class: 'card' + (mine && a.status === 'interview' ? ' itv-mine' : '') },
+    el('div', { class: 'row' }, el('b', {}, a.nickname, a.email ? el('span', { class: 'muted' }, ' · ' + a.email) : null), appTag(a.status)),
+    el('div', { class: 'muted' }, `${fmt(a.created_at)} 지원` + (a.decided_at ? ` · ${fmt(a.decided_at)} ${APP_STATUS[a.status]}` : '')),
+    iv ? el('div', { class: 'itv-when' }, el('b', {}, fmt(iv.scheduled_at)), ` · 면접관 ${iv.interviewer_name || '(없음)'}${mine ? ' (나)' : ''}`,
+      iv.note ? el('div', { class: 'muted pre' }, iv.note) : null) : null,
+    evalLine(iv), intro,
+    btns.length ? el('div', { class: 'actions' }, btns) : null);
+}
+async function decide(a, d) {
+  const verb = d === 'approve' ? '승인' : '거절';
+  const warn = d === 'approve' && a.status === 'interview' && !a.interview?.evaluated_at ? '\n아직 면접 평가가 없어요.' : '';
+  if (!confirm(`${a.nickname}님의 지원을 ${verb}할까요?${warn}`)) return;
+  await api(`/api/admin/applications/${a.id}/${d}`, {});
+}
+function draw() {
+  const rows = mineOnly.checked ? data.rows.filter(mineOf) : data.rows;
+  const put = (box, n, list, empty) => { n.textContent = list.length; box.replaceChildren(...(list.length ? list.map(card) : [el('p', { class: 'empty' }, empty)])); };
+  put(listI, nI, rows.filter((a) => a.status === 'interview'), '잡힌 면접이 없어요.');
+  put(listP, nP, data.rows.filter((a) => a.status === 'pending'), '서류 심사를 기다리는 지원서가 없어요.');
+  put(listD, nD, rows.filter((a) => a.status === 'approved' || a.status === 'rejected'), '아직 심사가 끝난 지원서가 없어요.');
+}
+let seq = 0;
+async function load() {
+  const my = ++seq;
+  const d = await api('/api/interviews');
+  if (my !== seq) return;
+  data = d; draw();
+}
+
+// ── 면접 잡기 ──
+let cur;
+function openSched(a) {
+  cur = a;
+  schedF.reset(); schedErr.textContent = '';
+  schedH.textContent = a.interview ? '면접 일정 바꾸기' : '면접 잡기';
+  schedWho.textContent = `지원자 ${a.nickname}`;
+  const sel = schedF.elements.interviewer;
+  ivBox.hidden = me.role !== 'admin';
+  sel.replaceChildren(...data.interviewers.map((u) => el('option', { value: u.id, selected: u.id === (a.interview?.interviewer_id ?? me.id) },
+    `${u.nickname} · ${ROLE[u.role]}${u.id === me.id ? ' (나)' : ''}`)));
+  const at = schedF.elements.at;
+  at.min = localInput(new Date());
+  // 처음 잡을 땐 내일 같은 시각(정시)으로 채워 둔다
+  const def = new Date(Date.now() + 86400000); def.setMinutes(0, 0, 0);
+  at.value = localInput(a.interview ? new Date(a.interview.scheduled_at) : def);
+  schedF.elements.note.value = a.interview?.note || '';
+  schedDlg.showModal();
+}
+schedF.onsubmit = async (e) => {
+  e.preventDefault();
+  const f = schedF.elements, btn = schedF.querySelector('.btn.primary');
+  const at = new Date(f.at.value);
+  if (isNaN(at)) { schedErr.textContent = '날짜와 시간을 정해주세요.'; return; }
+  btn.disabled = true; schedErr.textContent = '';
+  try {
+    await api(`/api/interviews/${cur.id}/schedule`, {
+      at: at.toISOString(), note: f.note.value, ...(me.role === 'admin' ? { interviewer: Number(f.interviewer.value) } : {}),
+    });
+    schedDlg.close(); load();
+  } catch (x) { schedErr.textContent = x.message; }
+  btn.disabled = false;
+};
+
+// ── 면접 평가 ──
+function openEval(a) {
+  cur = a;
+  evalF.reset(); evalErr.textContent = '';
+  evalWho.textContent = `지원자 ${a.nickname} · ${fmt(a.interview.scheduled_at)} 면접`;
+  const iv = a.interview;
+  if (iv.evaluated_at) {
+    evalF.elements.score.value = String(iv.score);
+    evalF.elements.verdict.value = iv.verdict;
+    evalF.elements.comment.value = iv.comment || '';
+  }
+  evalDlg.showModal();
+}
+evalF.onsubmit = async (e) => {
+  e.preventDefault();
+  const f = evalF.elements;
+  const score = Number(f.score.value);
+  if (!score) { evalErr.textContent = '점수를 골라주세요.'; return; }
+  if (!f.verdict.value) { evalErr.textContent = '추천을 골라주세요.'; return; }
+  try {
+    await api(`/api/interviews/${cur.id}/evaluate`, { score, verdict: f.verdict.value, comment: f.comment.value });
+    evalDlg.close(); load();
+  } catch (x) { evalErr.textContent = x.message; }
+};
+
+document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => b.closest('dialog').close()));
+document.querySelectorAll('dialog.sheet').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
+mineOnly.onchange = draw;
+boot(['interviewer', 'admin']).then(({ user }) => {
+  me = user;
+  mineBox.hidden = false;
+  mineOnly.checked = me.role === 'interviewer';
+  load();
+  // 새 지원서·면접 일정·평가 알림이 오면 목록을 다시 읽는다
+  liveSocket().then((s) => s.on('notify', (item) => { if (item && /^(app_|itv_)/.test(item.kind)) load(); })).catch(() => {});
+});
+</script>
+</body>
+</html>

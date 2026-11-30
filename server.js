@@ -18,7 +18,7 @@ const MAX_MSG = 2000;
 const MAX_NOTE = 5000;
 const MAX_REVIEW = 1000;
 // 약관·개인정보처리방침 시행일 — 문서를 바꾸면 함께 올려서 회원이 어느 판에 동의했는지 남긴다
-const TERMS_VER = '2026-12-06'; // 개인정보처리방침: 알림·기기 알림(웹 푸시) 추가
+const TERMS_VER = '2026-12-07'; // 개인정보처리방침: 알림·기기 알림(웹 푸시), 상담사 면접 추가
 const MAX_AVATAR = 512 * 1024; // 브라우저에서 줄여 보내므로 보통 수십 KB
 
 const app = express();
@@ -73,13 +73,16 @@ const auth = (...roles) => (req, res, next) => {
   if (roles.length && !roles.includes(req.user.role)) return res.status(403).json({ error: '권한이 없어요.' });
   next();
 };
-const isStaff = (user) => user.role === 'counselor' || user.role === 'admin';
+// 면접관은 상담사 일(상담 수락·기록)도 하고, 상담사 지원자의 면접도 본다
+const ROLES = ['user', 'counselor', 'interviewer', 'admin'];
+const STAFF = ['counselor', 'interviewer', 'admin'];
+const isStaff = (user) => STAFF.includes(user.role);
 
 async function access(user, id) {
   const [c] = await q('SELECT * FROM consultations WHERE id = ?', [id]);
   if (!c) return null;
   const ok = user.role === 'admin' || c.client_id === user.id || c.counselor_id === user.id
-    || (c.status === 'waiting' && user.role === 'counselor');
+    || (c.status === 'waiting' && isStaff(user));
   return ok ? c : null;
 }
 
@@ -432,8 +435,12 @@ async function canSeeAvatar(viewer, ownerId) {
   // 익명으로 요청한 상담에선 상담사에게 내담자 사진을 보여주지 않는다
   const [row] = await q(`SELECT 1 FROM consultations WHERE (anonymous = 0 AND client_id = ? AND counselor_id = ?)
     OR (counselor_id = ? AND client_id = ?) OR (anonymous = 0 AND client_id = ? AND status = 'waiting' AND ?) LIMIT 1`,
-  [ownerId, viewer.id, ownerId, viewer.id, ownerId, viewer.role === 'counselor' ? 1 : 0]);
-  return !!row;
+  [ownerId, viewer.id, ownerId, viewer.id, ownerId, isStaff(viewer) ? 1 : 0]);
+  if (row) return true;
+  // 상담사 면접에서 마주치는 지원자·면접관끼리
+  const [itv] = await q(`SELECT 1 FROM interviews i JOIN counselor_applications a ON a.id = i.application_id
+    WHERE (a.user_id = ? AND i.interviewer_id = ?) OR (a.user_id = ? AND i.interviewer_id = ?) LIMIT 1`, [ownerId, viewer.id, viewer.id, ownerId]);
+  return !!itv;
 }
 
 app.get('/api/users/:id/avatar', auth(), wrap(async (req, res) => {
@@ -634,7 +641,7 @@ app.get('/vendor/webauthn.js', (req, res) =>
 
 // ── 알림 (상단바 종) ──
 // 남기는 곳: 새 상담 요청(상담사·관리자), 상담사 배정(내담자), 새 메시지(상대방, 그 상담 화면을 열어 두지 않았을 때),
-// 상담 종료(상대방), 상담사 지원(관리자), 지원 결과(지원자). 열린 화면에는 소켓 방 u:회원번호 로 바로 알린다.
+// 상담 종료(상대방), 상담사 지원(관리자·면접관), 지원 결과(지원자), 면접 일정(지원자·맡은 면접관), 면접 평가(관리자). 열린 화면에는 소켓 방 u:회원번호 로 바로 알린다.
 const NOTE_LIMIT = 30;
 const NOTE_SELECT = `SELECT n.id, n.user_id, n.kind, n.consultation_id, n.actor, n.n, n.read_at, n.updated_at,
     TIMESTAMPDIFF(SECOND, n.updated_at, NOW()) AS age, c.title, c.category, c.client_id, c.counselor_id
@@ -649,14 +656,18 @@ function noteText(x) {
     case 'app_new': return `${x.actor}님이 상담사로 지원했어요. 지원서를 확인해 주세요.`;
     case 'app_approved': return '상담사 지원이 승인됐어요. 이제 대기 중인 상담을 맡을 수 있어요.';
     case 'app_rejected': return '상담사 지원이 반려됐어요.';
+    case 'itv_set': return `상담사 면접 일정이 정해졌어요${x.actor ? ` (면접관 ${x.actor})` : ''}. 내 상담에서 시간을 확인하고 면접실에 들어와 주세요.`;
+    case 'itv_assigned': return `${x.actor}님의 상담사 면접을 맡게 됐어요. 면접 일정을 확인해 주세요.`;
+    case 'itv_eval': return `${x.actor} 면접관이 면접 평가를 남겼어요. 지원서를 심사해 주세요.`;
     default: return '새 알림이 있어요.';
   }
 }
-const NOTE_LINK = { app_new: '/admin', app_approved: '/counselor', app_rejected: '/my' };
+const NOTE_LINK = { app_new: '/interviews', app_approved: '/counselor', app_rejected: '/my', itv_set: '/my', itv_assigned: '/interviews', itv_eval: '/interviews' };
 // 기기 알림(푸시·브라우저 알림) 문구: 잠금화면·화면 공유로 남에게 보일 수 있어서 상담 제목·이름은 넣지 않는다
 const NOTE_BRIEF = {
   new_case: '새 상담 요청이 들어왔어요.', accepted: '상담사가 상담을 맡았어요.', message: '새 메시지가 왔어요.', closed: '상담이 종료됐어요.',
   app_new: '새 상담사 지원서가 있어요.', app_approved: '상담사 지원이 승인됐어요.', app_rejected: '상담사 지원 결과가 나왔어요.',
+  itv_set: '상담사 면접 일정이 정해졌어요.', itv_assigned: '맡은 상담사 면접이 있어요.', itv_eval: '면접 평가가 올라왔어요.',
 };
 const noteOut = (x) => ({
   id: x.id, kind: x.kind, text: noteText(x), brief: NOTE_BRIEF[x.kind] || '새 알림이 있어요.',
@@ -781,7 +792,7 @@ app.post('/api/consultations', auth(), wrap(async (req, res) => {
   const r = await q('INSERT INTO consultations (client_id, category, title, anonymous) VALUES (?, ?, ?, ?)', [req.user.id, category, title, anonymous]);
   await q('INSERT INTO messages (consultation_id, sender_id, body) VALUES (?, ?, ?)', [r.insertId, req.user.id, body]);
   io.to('counselors').emit('queue');
-  await notify((await staffIds(['counselor', 'admin'])).filter((x) => x !== req.user.id), 'new_case', { cid: r.insertId });
+  await notify((await staffIds(STAFF)).filter((x) => x !== req.user.id), 'new_case', { cid: r.insertId });
   res.json({ id: r.insertId });
 }));
 
@@ -796,7 +807,7 @@ app.get('/api/consultations/mine', auth(), wrap(async (req, res) => {
     .map((c) => maskCase(c, req.user)));
 }));
 
-app.get('/api/consultations/waiting', auth('counselor', 'admin'), wrap(async (req, res) => {
+app.get('/api/consultations/waiting', auth(...STAFF), wrap(async (req, res) => {
   res.json((await q(`${LIST} WHERE c.status = 'waiting' ORDER BY c.id`)).map((c) => maskCase(c, req.user)));
 }));
 
@@ -822,7 +833,7 @@ app.get('/api/consultations/:id', auth(), wrap(async (req, res) => {
 }));
 
 // ── 상담 기록 (상담사 작성, 내담자에겐 보이지 않음) ──
-app.post('/api/consultations/:id/note', auth('counselor', 'admin'), wrap(async (req, res) => {
+app.post('/api/consultations/:id/note', auth(...STAFF), wrap(async (req, res) => {
   const [c] = await q('SELECT * FROM consultations WHERE id = ?', [req.params.id]);
   if (!c || !c.counselor_id || (c.counselor_id !== req.user.id && req.user.role !== 'admin'))
     return res.status(403).json({ error: '담당 상담사만 기록을 남길 수 있어요.' });
@@ -854,7 +865,7 @@ app.post('/api/consultations/:id/review', auth(), wrap(async (req, res) => {
 }));
 
 // ── 상담 기록 모아보기: 상담사는 내가 맡은 상담, 관리자는 전체 ──
-app.get('/api/records', auth('counselor', 'admin'), wrap(async (req, res) => {
+app.get('/api/records', auth(...STAFF), wrap(async (req, res) => {
   const scope = ['c.counselor_id IS NOT NULL'], sp = [];
   if (req.user.role !== 'admin') { scope.push('c.counselor_id = ?'); sp.push(req.user.id); }
   const where = [...scope], params = [...sp];
@@ -885,7 +896,7 @@ app.get('/api/records', auth('counselor', 'admin'), wrap(async (req, res) => {
     avg_rating: x.avg_rating == null ? null : Number(x.avg_rating) })) });
 }));
 
-app.post('/api/consultations/:id/accept', auth('counselor', 'admin'), wrap(async (req, res) => {
+app.post('/api/consultations/:id/accept', auth(...STAFF), wrap(async (req, res) => {
   const r = await q("UPDATE consultations SET status = 'active', counselor_id = ? WHERE id = ? AND status = 'waiting' AND client_id <> ?",
     [req.user.id, req.params.id, req.user.id]);
   if (!r.affectedRows) return res.status(409).json({ error: '이미 다른 상담사가 맡았거나 수락할 수 없는 상담이에요.' });
@@ -917,31 +928,149 @@ app.post('/api/apply', auth('user'), wrap(async (req, res) => {
   if (req.user.is_anonymous) return res.status(403).json({ error: '회원만 지원할 수 있어요.' });
   const intro = String(req.body.intro || '').trim();
   if (intro.length < 10 || intro.length > 2000) return res.status(400).json({ error: '소개글은 10~2000자로 해주세요.' });
-  const [p] = await q("SELECT id FROM counselor_applications WHERE user_id = ? AND status = 'pending'", [req.user.id]);
+  const [p] = await q("SELECT id FROM counselor_applications WHERE user_id = ? AND status IN ('pending', 'interview')", [req.user.id]);
   if (p) return res.status(409).json({ error: '이미 심사 중인 지원서가 있어요.' });
   await q('INSERT INTO counselor_applications (user_id, intro) VALUES (?, ?)', [req.user.id, intro]);
-  await notify(await staffIds(['admin']), 'app_new', { actor: req.user.nickname });
+  await notify(await staffIds(['interviewer', 'admin']), 'app_new', { actor: req.user.nickname });
   res.json({ ok: true });
 }));
 
+// 내 지원서: 면접이 잡혔으면 일시·면접관·안내도 함께 (면접 평가는 보여 주지 않는다)
 app.get('/api/apply', auth(), wrap(async (req, res) => {
-  res.json(await q('SELECT id, status, created_at, decided_at FROM counselor_applications WHERE user_id = ? ORDER BY id DESC', [req.user.id]));
+  res.json(await q(`SELECT a.id, a.status, a.created_at, a.decided_at, i.scheduled_at, i.note, iv.nickname AS interviewer_name
+    FROM counselor_applications a LEFT JOIN interviews i ON i.application_id = a.id LEFT JOIN users iv ON iv.id = i.interviewer_id
+    WHERE a.user_id = ? ORDER BY a.id DESC`, [req.user.id]));
+}));
+
+// ── 상담사 면접 ──
+// 지원(pending) → 면접관·관리자가 면접 일시를 잡음(interview) → 면접실(/interview)에서 지원자와 1:1 채팅 → 맡은 면접관이 평가
+// → 관리자가 평가를 보고 승인·거절. 면접관은 대기 중인 지원서를 스스로 맡고, 관리자는 아무 면접관(관리자 포함)에게나 맡기거나 바꾼다
+// 평가(점수·추천·의견)는 면접관·관리자만 보고 지원자에게는 보이지 않는다
+const MAX_ITV_NOTE = 500;
+const MAX_EVAL = 2000;
+const VERDICTS = ['pass', 'hold', 'fail'];
+const ITV_AHEAD = 90; // 면접은 오늘부터 90일 안으로
+const judges = auth('interviewer', 'admin');
+const ITV = `SELECT a.id, a.user_id, a.intro, a.status, a.created_at, a.decided_at, u.nickname, u.email, u.avatar,
+    i.application_id AS itv, i.interviewer_id, iv.nickname AS interviewer_name, i.scheduled_at, i.note,
+    i.score, i.verdict, i.comment, i.evaluated_at
+  FROM counselor_applications a JOIN users u ON u.id = a.user_id
+  LEFT JOIN interviews i ON i.application_id = a.id LEFT JOIN users iv ON iv.id = i.interviewer_id`;
+const isJudge = (user) => user.role === 'interviewer' || user.role === 'admin';
+// 보는 사람에 맞춰 내보낸다: 평가는 면접관·관리자에게만, 이메일은 관리자에게만
+const itvOut = (x, viewer) => ({
+  id: x.id, user_id: x.user_id, nickname: x.nickname, avatar: avatarUrl(x.user_id, x.avatar),
+  email: viewer.role === 'admin' ? x.email : undefined,
+  intro: x.intro, status: x.status, created_at: x.created_at, decided_at: x.decided_at,
+  interview: x.itv ? {
+    interviewer_id: x.interviewer_id, interviewer_name: x.interviewer_name, scheduled_at: x.scheduled_at, note: x.note,
+    ...(isJudge(viewer) && viewer.id !== x.user_id ? { score: x.score, verdict: x.verdict, comment: x.comment, evaluated_at: x.evaluated_at } : {}),
+  } : null,
+});
+// 면접실에 들어올 수 있는 사람: 지원자 본인, 맡은 면접관, 관리자 (면접이 잡힌 지원서만)
+async function interviewAccess(user, id) {
+  const [x] = await q(`${ITV} WHERE a.id = ?`, [Number(id) || 0]);
+  if (!x?.itv) return null;
+  return user.role === 'admin' || x.user_id === user.id || (user.role === 'interviewer' && x.interviewer_id === user.id) ? x : null;
+}
+const ITV_MSG = `SELECT m.id, m.sender_id, m.body, m.created_at, u.nickname, u.role, u.avatar
+  FROM interview_messages m JOIN users u ON u.id = m.sender_id`;
+
+// 면접 목록: 대기 중인 지원서(맡을 수 있음)와 잡힌 면접, 끝난 심사
+app.get('/api/interviews', judges, wrap(async (req, res) => {
+  const rows = await q(`${ITV} ORDER BY FIELD(a.status, 'interview', 'pending', 'approved', 'rejected'),
+    CASE WHEN a.status = 'interview' THEN i.scheduled_at END, a.id DESC LIMIT 200`);
+  const interviewers = await q("SELECT id, nickname, role FROM users WHERE role IN ('interviewer', 'admin') AND banned = 0 ORDER BY role = 'admin', nickname");
+  res.json({ rows: rows.map((x) => itvOut(x, req.user)), interviewers });
+}));
+
+app.get('/api/interviews/:id', auth(), wrap(async (req, res) => {
+  const x = await interviewAccess(req.user, req.params.id);
+  if (!x) return res.status(403).json({ error: '볼 수 없는 면접이에요.' });
+  const messages = (await q(`${ITV_MSG} WHERE m.application_id = ? ORDER BY m.id`, [x.id])).map(withAvatar);
+  res.json({ application: itvOut(x, req.user), messages, me: req.user.id });
+}));
+
+// 면접 잡기·바꾸기 { at: ISO 시각, note?, interviewer?(관리자만 다른 사람 지정) }
+app.post('/api/interviews/:id/schedule', judges, wrap(async (req, res) => {
+  const [x] = await q(`${ITV} WHERE a.id = ?`, [Number(req.params.id) || 0]);
+  if (!x || !['pending', 'interview'].includes(x.status)) return res.status(404).json({ error: '면접을 잡을 수 있는 지원서가 없어요.' });
+  const isAdmin = req.user.role === 'admin';
+  const pick = req.body.interviewer;
+  const who = pick === undefined || pick === null || pick === '' ? (isAdmin && x.interviewer_id) || req.user.id : Number(pick);
+  if (!isAdmin && who !== req.user.id) return res.status(403).json({ error: '면접관은 자기가 볼 면접만 잡을 수 있어요.' });
+  if (!isAdmin && x.interviewer_id && x.interviewer_id !== req.user.id) return res.status(403).json({ error: '다른 면접관이 맡은 면접이에요.' });
+  const [iv] = await q("SELECT id, nickname FROM users WHERE id = ? AND role IN ('interviewer', 'admin') AND banned = 0", [who]);
+  if (!iv) return res.status(400).json({ error: '면접관을 다시 골라주세요.' });
+  if (iv.id === x.user_id) return res.status(400).json({ error: '지원자 본인은 면접관이 될 수 없어요.' });
+  const at = new Date(typeof req.body.at === 'string' ? req.body.at : NaN);
+  if (isNaN(at)) return res.status(400).json({ error: '면접 날짜와 시간을 정해주세요.' });
+  if (at < Date.now() - 10 * 60 * 1000 || at > Date.now() + ITV_AHEAD * 86400 * 1000)
+    return res.status(400).json({ error: `면접 일시는 지금부터 ${ITV_AHEAD}일 안으로 정해주세요.` });
+  const note = String(req.body.note || '').trim();
+  if (note.length > MAX_ITV_NOTE) return res.status(400).json({ error: `안내는 ${MAX_ITV_NOTE}자까지 쓸 수 있어요.` });
+  const when = at.toISOString().slice(0, 19).replace('T', ' ');
+  const args = [iv.id, when, note || null, x.id];
+  if (isAdmin) {
+    await q(`INSERT INTO interviews (interviewer_id, scheduled_at, note, application_id) VALUES (?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE interviewer_id = VALUES(interviewer_id), scheduled_at = VALUES(scheduled_at), note = VALUES(note), updated_at = NOW()`, args);
+  } else if (!x.itv) {
+    // 두 면접관이 같은 지원서를 동시에 맡으려 하면 먼저 넣은 쪽만
+    try { await q('INSERT INTO interviews (interviewer_id, scheduled_at, note, application_id) VALUES (?, ?, ?, ?)', args); } catch (e) {
+      if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: '방금 다른 면접관이 이 면접을 맡았어요.' });
+      throw e;
+    }
+  } else {
+    const r = await q(`UPDATE interviews SET interviewer_id = ?, scheduled_at = ?, note = ?, updated_at = NOW()
+      WHERE application_id = ? AND (interviewer_id = ? OR interviewer_id IS NULL)`, [...args, req.user.id]);
+    if (!r.affectedRows) return res.status(409).json({ error: '방금 다른 면접관이 이 면접을 맡았어요.' });
+  }
+  await q("UPDATE counselor_applications SET status = 'interview' WHERE id = ? AND status = 'pending'", [x.id]);
+  // 면접관이 바뀌었으면 앞 면접관은 면접실에서 내보낸다
+  if (x.interviewer_id && x.interviewer_id !== iv.id) {
+    for (const s of await io.in('i:' + x.id).fetchSockets()) if (s.data.me?.id === x.interviewer_id && s.data.me.role !== 'admin') s.leave('i:' + x.id);
+  }
+  io.to('i:' + x.id).emit('istatus');
+  await notify([x.user_id], 'itv_set', { actor: iv.nickname });
+  if (iv.id !== req.user.id && iv.id !== x.interviewer_id) await notify([iv.id], 'itv_assigned', { actor: x.nickname });
+  res.json({ ok: true });
+}));
+
+// 면접 평가 { score: 1~5, verdict: pass|hold|fail, comment } — 맡은 면접관(또는 관리자), 심사가 끝나기 전까지 고칠 수 있다
+app.post('/api/interviews/:id/evaluate', judges, wrap(async (req, res) => {
+  const x = await interviewAccess(req.user, req.params.id);
+  if (!x || (req.user.role !== 'admin' && x.interviewer_id !== req.user.id)) return res.status(403).json({ error: '맡은 면접관만 평가할 수 있어요.' });
+  if (x.status !== 'interview') return res.status(400).json({ error: '이미 심사가 끝난 지원서예요.' });
+  const score = Number(req.body.score);
+  if (!Number.isInteger(score) || score < 1 || score > 5) return res.status(400).json({ error: '점수를 1~5점 중에서 골라주세요.' });
+  if (!VERDICTS.includes(req.body.verdict)) return res.status(400).json({ error: '합격·보류·불합격 중 하나를 골라주세요.' });
+  const comment = String(req.body.comment || '').trim();
+  if (comment.length > MAX_EVAL) return res.status(400).json({ error: `면접 의견은 ${MAX_EVAL}자까지 쓸 수 있어요.` });
+  await q('UPDATE interviews SET score = ?, verdict = ?, comment = ?, evaluated_at = NOW() WHERE application_id = ?', [score, req.body.verdict, comment || null, x.id]);
+  io.to('i:' + x.id).emit('istatus');
+  if (!x.evaluated_at) await notify((await staffIds(['admin'])).filter((id) => id !== req.user.id), 'itv_eval', { actor: req.user.nickname });
+  const [ev] = await q('SELECT score, verdict, comment, evaluated_at FROM interviews WHERE application_id = ?', [x.id]);
+  res.json({ evaluation: ev });
 }));
 
 // ── 관리자 ──
 const admin = auth('admin');
 app.get('/api/admin/applications', admin, wrap(async (req, res) => {
-  res.json(await q(`SELECT a.*, u.nickname, u.email FROM counselor_applications a JOIN users u ON u.id = a.user_id
-    ORDER BY a.status = 'pending' DESC, a.id DESC LIMIT 200`));
+  res.json(await q(`SELECT a.*, u.nickname, u.email, i.scheduled_at, i.score, i.verdict, iv.nickname AS interviewer_name
+    FROM counselor_applications a JOIN users u ON u.id = a.user_id
+    LEFT JOIN interviews i ON i.application_id = a.id LEFT JOIN users iv ON iv.id = i.interviewer_id
+    ORDER BY a.status IN ('pending', 'interview') DESC, a.id DESC LIMIT 200`));
 }));
 
 app.post('/api/admin/applications/:id/:decision', admin, wrap(async (req, res) => {
   if (!['approve', 'reject'].includes(req.params.decision)) return res.status(404).json({ error: '없는 주소예요.' });
   const status = req.params.decision === 'approve' ? 'approved' : 'rejected';
-  const [a] = await q("SELECT * FROM counselor_applications WHERE id = ? AND status = 'pending'", [req.params.id]);
-  if (!a) return res.status(404).json({ error: '심사할 지원서가 없어요.' });
-  await q('UPDATE counselor_applications SET status = ?, decided_at = NOW() WHERE id = ?', [status, a.id]);
+  // 서류만 보고 바로 정할 수도, 면접을 본 뒤에 정할 수도 있다
+  const r = await q("UPDATE counselor_applications SET status = ?, decided_at = NOW() WHERE id = ? AND status IN ('pending', 'interview')", [status, req.params.id]);
+  if (!r.affectedRows) return res.status(404).json({ error: '심사할 지원서가 없어요.' });
+  const [a] = await q('SELECT * FROM counselor_applications WHERE id = ?', [req.params.id]);
   if (status === 'approved') await q("UPDATE users SET role = 'counselor' WHERE id = ? AND role = 'user'", [a.user_id]);
+  io.to('i:' + a.id).emit('istatus'); // 면접실이 열려 있으면 닫힌 것으로 바꾼다
   await notify([a.user_id], status === 'approved' ? 'app_approved' : 'app_rejected');
   res.json({ ok: true });
 }));
@@ -955,7 +1084,7 @@ app.get('/api/admin/users', admin, wrap(async (req, res) => {
     const like = '%' + s.replace(/[\\%_]/g, '\\$&') + '%'; // % _ 는 글자 그대로 찾는다
     where.push('(u.nickname LIKE ? OR u.email LIKE ? OR sx.username LIKE ?)'); args.push(like, like, like);
   }
-  if (['user', 'counselor', 'admin'].includes(req.query.role)) { where.push('u.role = ?'); args.push(req.query.role); }
+  if (ROLES.includes(req.query.role)) { where.push('u.role = ?'); args.push(req.query.role); }
   res.json(await q(`SELECT u.id, u.email, u.nickname, u.role, u.banned, u.created_at, sx.username AS x_username
     FROM users u LEFT JOIN social_accounts sx ON sx.user_id = u.id AND sx.provider = 'x'
     WHERE ${where.join(' AND ')} ORDER BY u.id DESC LIMIT 500`, args));
@@ -965,7 +1094,7 @@ app.post('/api/admin/users/:id', admin, wrap(async (req, res) => {
   if (Number(req.params.id) === req.user.id) return res.status(400).json({ error: '자기 자신은 바꿀 수 없어요.' });
   const { role, banned } = req.body;
   if (role !== undefined) {
-    if (!['user', 'counselor', 'admin'].includes(role)) return res.status(400).json({ error: '잘못된 역할' });
+    if (!ROLES.includes(role)) return res.status(400).json({ error: '잘못된 역할' });
     await q('UPDATE users SET role = ? WHERE id = ?', [role, req.params.id]);
   }
   if (banned !== undefined) await setBanned(Number(req.params.id), !!banned, { admin: req.user.id });
@@ -1132,6 +1261,31 @@ io.on('connection', (socket) => {
     if (!c || c.status !== 'active') return;
     const from = c.client_id === me.id ? 'client' : c.counselor_id === me.id ? 'counselor' : null;
     if (from) socket.to(rooms(c.id)).emit('typing', { id: c.id, from, on });
+  });
+
+  // 면접실: 지원자·맡은 면접관은 말할 수 있고, 관리자는 들어와 볼 수 있다
+  socket.on('ijoin', async (id, ack) => {
+    const x = await interviewAccess(me, id).catch(() => null);
+    if (x) socket.join('i:' + x.id);
+    ack?.({ ok: !!x });
+  });
+  socket.on('isend', async ({ id, body } = {}, ack) => {
+    try {
+      const u = await getUser(me.id); // 정지·로그아웃·역할 변경 재확인
+      const user = sessionOk(u, sess) ? u : null;
+      const text = String(body || '').trim();
+      const x = user && await interviewAccess(user, id);
+      if (!x || x.status !== 'interview' || (x.user_id !== user.id && x.interviewer_id !== user.id))
+        return ack?.({ error: '메시지를 보낼 수 없어요.' });
+      if (!text || text.length > MAX_MSG) return ack?.({ error: `메시지는 1~${MAX_MSG}자로 해주세요.` });
+      const r = await q('INSERT INTO interview_messages (application_id, sender_id, body) VALUES (?, ?, ?)', [x.id, user.id, text]);
+      const [m] = await q(`${ITV_MSG} WHERE m.id = ?`, [r.insertId]);
+      io.to('i:' + x.id).emit('imsg', { ...withAvatar(m), application_id: x.id });
+      ack?.({ ok: true });
+    } catch (e) {
+      console.error(e);
+      ack?.({ error: '서버 오류가 났어요.' });
+    }
   });
 
   socket.on('send', async ({ id, body } = {}, ack) => {

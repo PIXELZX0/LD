@@ -36,8 +36,8 @@
   <section id="apply" hidden>
     <h2>상담사 지원</h2>
     <div class="card">
-    <p class="muted">다른 사람의 고민을 함께 들어주고 싶다면 지원해주세요. 관리자 승인 후 상담사로 활동할 수 있어요.</p>
-    <div id="apps" class="muted" style="white-space:pre-line;margin-bottom:16px"></div>
+    <p class="muted">다른 사람의 고민을 함께 들어주고 싶다면 지원해주세요. 지원서를 읽은 면접관과 채팅으로 면접을 본 뒤, 관리자 승인을 받으면 상담사로 활동할 수 있어요.</p>
+    <div id="apps" class="muted" style="display:grid;gap:6px;margin-bottom:16px"></div>
     <form id="f">
       <label>자기소개 · 상담 경험 <textarea name="intro" minlength="10" maxlength="2000" required></textarea></label>
       <p class="err" id="err"></p>
@@ -47,7 +47,6 @@
   </section>
 </main>
 <script>
-const APP = { pending: '심사중', approved: '승인됨', rejected: '거절됨' };
 boot(true).then(async ({ user }) => {
   const rows = await api('/api/consultations/mine');
   list.replaceChildren(...(rows.length ? rows.map((c) => el('a', { class: 'card', href: '/chat?id=' + c.id },
@@ -61,8 +60,14 @@ boot(true).then(async ({ user }) => {
   if (user.role === 'user' && !user.is_anonymous) {
     apply.hidden = false;
     const apps = await api('/api/apply');
-    window.apps.textContent = apps.map((a) => `${fmt(a.created_at)} 지원 — ${APP[a.status]}`).join('\n');
-    if (apps.some((a) => a.status === 'pending')) f.hidden = true;
+    // 면접이 잡혔으면 일정·면접관·안내와 면접실 입구
+    window.apps.replaceChildren(...apps.map((a) => el('div', {}, `${fmt(a.created_at)} 지원 — ${APP_STATUS[a.status]}`,
+      a.status === 'interview' ? el('div', { class: 'card soft apply-itv' },
+        el('b', {}, `면접 ${fmt(a.scheduled_at)}`),
+        el('span', {}, `면접관 ${a.interviewer_name || '배정 중'}`),
+        a.note ? el('span', { class: 'pre' }, a.note) : null,
+        el('div', { class: 'actions' }, el('a', { class: 'btn sm primary', href: '/interview?id=' + a.id }, '면접실 들어가기'))) : null)));
+    if (apps.some((a) => a.status === 'pending' || a.status === 'interview')) f.hidden = true;
   }
 });
 f.onsubmit = async (e) => {

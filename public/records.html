@@ -101,7 +101,7 @@ async function load() {
 let t;
 filt.oninput = (e) => { clearTimeout(t); t = setTimeout(load, e.target.name === 'q' ? 250 : 0); };
 filt.onsubmit = (e) => { e.preventDefault(); load(); };
-boot(['counselor', 'admin']).then(({ user }) => {
+boot(['counselor', 'interviewer', 'admin']).then(({ user }) => {
   me = user;
   if (me.role === 'admin') { fc.hidden = false; sub.textContent = '모든 상담사가 맡았던 상담과 상담 기록, 내담자 후기를 한곳에서 봐요. 상담사를 누르면 그 상담사의 기록만 보여요.'; }
   else { cH.textContent = '내 상담 현황'; sub.textContent = '내가 맡았던 상담과 상담 기록, 내담자 후기를 한곳에서 봐요.'; }

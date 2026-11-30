@@ -29,6 +29,14 @@ async function init() {
   await addColumn('consultations', 'anonymous', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER title');
   await addColumn('mail_cache', 'seen', 'TINYINT(1) NOT NULL DEFAULT 0');
   await addColumn('mail_cache', 'received_at', 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP');
+  // ENUM 에 값이 새로 생기면 기존 컬럼 정의를 바꾼다 (값을 더하기만 하므로 기존 데이터는 그대로)
+  const widenEnum = async (table, column, value, ddl) => {
+    const [[col]] = await pool.query(
+      'SELECT column_type AS t FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', [table, column]);
+    if (col && !col.t.includes(`'${value}'`)) await pool.query(`ALTER TABLE ${table} MODIFY COLUMN ${column} ${ddl}`);
+  };
+  await widenEnum('users', 'role', 'interviewer', "ENUM('user','counselor','interviewer','admin') NOT NULL DEFAULT 'user'");
+  await widenEnum('counselor_applications', 'status', 'interview', "ENUM('pending','interview','approved','rejected') NOT NULL DEFAULT 'pending'");
 
   const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
   if (ADMIN_EMAIL && ADMIN_PASSWORD) {
