@@ -187,13 +187,7 @@
     will-change: transform;
   }
   main { z-index: 1; }
-  .stage { perspective: 800px; }
-  .ld {
-    transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-    text-shadow: var(--sx, 0px) var(--sy, 0px) 0 var(--rose-soft);
-    will-change: transform;
-    cursor: default;
-  }
+  .ld { cursor: default; }
   .spark {
     position: fixed; left: 0; top: 0; z-index: 2;
     pointer-events: none; user-select: none;
@@ -280,12 +274,10 @@ document.getElementById('anon').addEventListener('click', async function () {
 </script>
 
 <script>
-// 마우스 반응: 배경 하이라이트, 로고 기울기, 하트 꼬리, 클릭 하트 터짐
+// 마우스 반응: 배경 하이라이트, 하트 꼬리, 클릭 하트 터짐
 (function () {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  var ld = document.querySelector('.ld');
   var finePointer = window.matchMedia('(pointer: fine)').matches;
-  var tx = 0, ty = 0, cx = 0, cy = 0;   // 목표값 / 현재값 (-1 ~ 1)
   var lastX = null, lastY = null, lastSpark = 0;
 
   function spark(x, y, opts) {
@@ -304,16 +296,13 @@ document.getElementById('anon').addEventListener('click', async function () {
   }
 
   var glow = document.querySelector('.glow');
-  var mx = 0, my = 0, raf = 0, prev = 0;
+  var mx = 0, my = 0, raf = 0;
 
   // 이벤트에서는 값만 저장하고, 화면 갱신은 프레임당 한 번만 한다
-  function kick() { if (!raf) { prev = 0; raf = requestAnimationFrame(loop); } }
+  function kick() { if (!raf) raf = requestAnimationFrame(loop); }
 
   window.addEventListener('pointermove', function (e) {
-    var w = window.innerWidth, h = window.innerHeight;
     mx = e.clientX; my = e.clientY;
-    tx = (mx / w) * 2 - 1;
-    ty = (my / h) * 2 - 1;
 
     if (lastX !== null) {
       var dist = Math.hypot(mx - lastX, my - lastY);
@@ -333,7 +322,7 @@ document.getElementById('anon').addEventListener('click', async function () {
     kick();
   }, { passive: true });
 
-  document.addEventListener('pointerleave', function () { tx = 0; ty = 0; lastX = null; kick(); });
+  document.addEventListener('pointerleave', function () { lastX = null; });
 
   window.addEventListener('pointerdown', function (e) {
     var n = 14;
@@ -350,20 +339,9 @@ document.getElementById('anon').addEventListener('click', async function () {
     }
   });
 
-  function loop(t) {
-    // 주사율과 무관하게 같은 속도로 따라오도록 프레임 간격으로 보정
-    var k = prev ? 1 - Math.pow(1 - .22, (t - prev) / 16.67) : .22;
-    prev = t;
-    cx += (tx - cx) * k;
-    cy += (ty - cy) * k;
+  function loop() {
+    raf = 0;
     glow.style.transform = 'translate3d(' + mx + 'px,' + my + 'px,0)';
-    ld.style.setProperty('--ry', (cx * 14).toFixed(2) + 'deg');
-    ld.style.setProperty('--rx', (-cy * 14).toFixed(2) + 'deg');
-    ld.style.setProperty('--sx', (-cx * 10).toFixed(1) + 'px');
-    ld.style.setProperty('--sy', (-cy * 10).toFixed(1) + 'px');
-    // 목표에 도달하면 멈춰서 가만히 있을 때 매 프레임 다시 그리지 않는다
-    if (Math.abs(tx - cx) + Math.abs(ty - cy) > .001) raf = requestAnimationFrame(loop);
-    else raf = 0;
   }
 })();
 </script>
