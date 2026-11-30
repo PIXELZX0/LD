@@ -370,24 +370,21 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
 }
 
 /* ── 하늘 배경 (app.js skyScene) ──
-   해·달 없이 하늘만: 낮엔 하늘색 하늘에 뭉게구름·초록 언덕, 밤엔 지평선 쪽이 살짝 밝은 남색 하늘에
-   은하수와 크기·밝기·색이 저마다 다른 별(캔버스 .stars, app.js starfield), 따로 반짝이는 밝은 별(.twinkle), 가끔 별똥별,
-   그리고 별을 가리며 지나가는 어두운 밤구름. 구름은 SVG 필터로 가장자리·결을 만들고 색은 --cl-* (위 → 가운데 → 밑면).
+   해·달 없이 하늘만: 낮엔 하늘색 하늘에 뭉게구름(app.js cloudSvg)·초록 언덕, 밤엔 구름 없이 지평선 쪽이 살짝 밝은 남색 하늘에
+   은하수와 크기·밝기·색이 저마다 다른 별(캔버스 .stars, app.js starfield), 따로 반짝이는 밝은 별(.twinkle), 가끔 별똥별.
    data-sky 는 app.js paintSky. 하늘·언덕 색은 바로 바뀐다 — 화면 전체가 돌며 덮이는 전환은 아래 theme-sweep.
    .land = 랜딩: 하늘이 화면 가득. .page = 나머지 페이지: 하늘이 위에서 바탕색으로 옅어지고, 언덕은 낮게. */
 .scene {
   position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
-  --cl-top: #fff; --cl-mid: #f4f8fd; --cl-base: #c3d1e3; --cl-op: .95;
+  --cl-op: 1;
 }
 .scene.land { background: linear-gradient(#d5ebff, #eaf5ff 34%, #fff7ee 74%, #fff4ea); }
 .scene.land[data-sky="night"] { background: linear-gradient(#02040c, #060b1f 30%, #0d1533 58%, #1a2246 80%, #262b4c 92%, #2c2c49); }
 .scene.page { background: linear-gradient(#d5ebff, #eaf5ff 22%, #fff8f1 48%, var(--bg) 72%); }
 .scene.page[data-sky="night"] { background: linear-gradient(#02040c, #070d24 24%, #121a3a 46%, var(--bg) 78%); }
-.scene[data-sky="night"] { --cl-top: #2e3456; --cl-mid: #1f2442; --cl-base: #11142a; --cl-op: .55; }
+.scene[data-sky="night"] { --cl-op: 0; } /* 밤엔 구름 없이 별만 */
+.scene[data-sky="night"] .cloud { visibility: hidden; transition: opacity .6s, visibility 0s .6s; }
 .scene .sky-defs { position: absolute; width: 0; height: 0; }
-.scene .cl-top { stop-color: var(--cl-top); }
-.scene .cl-mid { stop-color: var(--cl-mid); }
-.scene .cl-base { stop-color: var(--cl-base); }
 .scene .stars, .scene .twinkle { position: absolute; left: 0; top: 0; width: 100%; height: 80%; opacity: 0; transition: opacity .8s .3s; }
 .scene .stars { -webkit-mask-image: linear-gradient(#000 50%, transparent); mask-image: linear-gradient(#000 50%, transparent); }
 .scene.page .stars, .scene.page .twinkle { height: 55%; }
@@ -404,7 +401,7 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
   background: linear-gradient(90deg, #fff, rgb(200 215 255 / .5) 20%, rgb(200 215 255 / 0));
 }
 .scene .shoot::before { content: ''; position: absolute; left: -1px; top: -1px; width: 3px; height: 3px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px 1px rgb(220 230 255 / .8); }
-.scene .cloud { position: absolute; display: block; height: auto; aspect-ratio: 400 / 180; opacity: var(--cl-op); transition: opacity .6s; }
+.scene .cloud { position: absolute; display: block; height: auto; aspect-ratio: 400 / 220; opacity: var(--cl-op); transition: opacity .6s; }
 .scene.land .c1 { width: clamp(230px, 36vmin, 420px); left: 5%; top: 14%; }
 .scene.land .c2 { width: clamp(160px, 24vmin, 280px); right: 7%; top: 30%; opacity: calc(var(--cl-op) * .85); }
 .scene.land .c3 { width: clamp(110px, 15vmin, 170px); left: 42%; top: 7%; opacity: calc(var(--cl-op) * .6); } /* 멀리 높이 뜬 작은 구름 */

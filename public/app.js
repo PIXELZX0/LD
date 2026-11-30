@@ -95,32 +95,58 @@ function paintSky(e, night = isDark()) {
   if (night) e.drawStars?.();
 }
 // 하늘 배경 (top.css .scene): 'land' 는 랜딩, 'page' 는 나머지 페이지. 고정된 문자열만 innerHTML 로 넣는다.
-// 구름은 SVG 로: 둥근 덩어리를 프랙탈 잡음으로 일그러뜨려(feDisplacementMap) 가장자리를 몽글몽글하게 하고,
-// 같은 잡음에 빛을 비춰(feDiffuseLighting) 결을 입힌 뒤, 위는 희고 아래는 그늘진 색(top.css --cl-*)으로 칠한다.
-const CLOUD_FILTER = (id, seed, freq, scale) => `<filter id="${id}" x="-25%" y="-45%" width="150%" height="190%" color-interpolation-filters="sRGB">`
-  + `<feTurbulence type="fractalNoise" baseFrequency="${freq}" numOctaves="5" seed="${seed}" result="n"/>`
-  + `<feDisplacementMap in="SourceGraphic" in2="n" scale="${scale}" xChannelSelector="R" yChannelSelector="G" result="d"/>`
-  + '<feGaussianBlur in="d" stdDeviation="2.6" result="b"/>'
-  + '<feDiffuseLighting in="n" surfaceScale="2" lighting-color="#fff" result="l"><feDistantLight azimuth="270" elevation="58"/></feDiffuseLighting>'
-  + '<feComposite in="b" in2="l" operator="arithmetic" k1=".3" k2=".74" result="t"/>'
-  + '<feComposite in="t" in2="b" operator="in"/></filter>';
-const CLOUD_PUFFS = { // viewBox 0 0 400 180 안의 덩어리들 (아래쪽은 평평하게 — 뭉게구름 밑면)
-  a: [[120, 112, 42], [180, 86, 58], [250, 96, 50], [305, 118, 34], [80, 126, 26]],
-  b: [[140, 108, 40], [205, 92, 50], [268, 112, 36]],
-  c: [[110, 118, 30], [165, 104, 40], [225, 100, 44], [285, 116, 32]],
+// 구름(낮에만)은 실제 뭉게구름처럼: 밑면은 평평하고 위로 갈수록 솟는 종 모양 안에 크기가 다른 둥근 덩어리를 수십 개 쌓고
+// (아래·앞쪽 덩어리를 나중에 그려 밝은 윗면이 뒤 덩어리의 그늘진 아랫면에 겹친다), 큰 덩어리 위엔 작은 덩어리를 붙여
+// 꽃양배추 같은 결을 낸다. 덩어리마다 왼쪽 위에서 빛을 받아 가장자리로 갈수록 푸르스름한 회색이 되고, 전체는 밑으로 갈수록
+// 그늘진다(곱하기 섞기). 필터로 가장자리를 잘게 일그러뜨리고, 흐리게 번진 바깥 김을 깔아 솜처럼 부드럽게, 밑면은 살짝 옅어진다.
+const seeded = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+const CL_W = 400, CL_H = 220, CL_BASE = 176; // 구름 viewBox 와 밑면 높이
+function cumulusPuffs(seed, n) {
+  const r = seeded(seed), cx = CL_W / 2, half = CL_W * .4, tall = CL_H * .5;
+  const prof = (x) => Math.max(0, 1 - ((x - cx) / half) ** 2); // 가운데가 높은 종 모양
+  const base = [], body = [];
+  for (let x = cx - half * .8; x <= cx + half * .8; x += 12 + r() * 10) { // 밑면 줄 (맨 뒤에 그린다)
+    const rad = (9 + prof(x) * 20) * (.75 + r() * .5);
+    base.push([x, CL_BASE - rad * (.45 + r() * .2), rad]);
+  }
+  for (let i = 0; i < n; i++) {
+    const x = cx + (r() + r() - 1) * half * .85, p = prof(x), rad = (9 + p * 24) * (.6 + r() * .6);
+    body.push([x, CL_BASE - rad * .6 - tall * p * p * r() ** .7, rad]);
+  }
+  const big = body.filter((q) => q[2] > 14);
+  for (let i = 0; i < n * .8; i++) { // 큰 덩어리 위쪽에 붙는 작은 덩어리
+    const [x, y, rad] = big[Math.floor(r() * big.length)], a = Math.PI * (1.1 + r() * .8), d = rad * (.7 + r() * .2);
+    body.push([x + Math.cos(a) * d, y + Math.sin(a) * d, rad * (.28 + r() * .22)]);
+  }
+  body.sort((p, q) => (p[1] - p[2] * .5) - (q[1] - q[2] * .5)); // 위쪽(뒤)부터
+  return base.concat(body).map(([x, y, rad]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rad.toFixed(1)}"/>`).join('');
+}
+const CLOUD_DEFS = '<radialGradient id="sky-cl-puff" cx=".4" cy=".3" r=".75"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#fbfcfe"/>'
+  + '<stop offset=".8" stop-color="#e3eaf3"/><stop offset="1" stop-color="#c9d5e4"/></radialGradient>'
+  + `<linearGradient id="sky-cl-shade" gradientUnits="userSpaceOnUse" x1="0" y1="${CL_BASE - 55}" x2="0" y2="${CL_BASE}">`
+  + '<stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#f0f4f8"/><stop offset="1" stop-color="#c3cfdf"/></linearGradient>'
+  + `<linearGradient id="sky-cl-fade" gradientUnits="userSpaceOnUse" x1="0" y1="${CL_BASE - 16}" x2="0" y2="${CL_BASE + 4}"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>`
+  + `<mask id="sky-cl-base" maskUnits="userSpaceOnUse" x="0" y="0" width="${CL_W}" height="${CL_H}"><rect width="${CL_W}" height="${CL_H}" fill="url(#sky-cl-fade)"/></mask>`;
+const CLOUD_FILTER = (id, seed) => `<filter id="${id}" x="-20%" y="-30%" width="140%" height="160%" color-interpolation-filters="sRGB">`
+  + `<feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="4" seed="${seed}" result="n"/>`
+  + '<feDisplacementMap in="SourceGraphic" in2="n" scale="12" xChannelSelector="R" yChannelSelector="G" result="d"/>'
+  + '<feGaussianBlur in="d" stdDeviation=".9" result="s"/>' // 잘게 일그러진 몸통
+  + `<feTurbulence type="fractalNoise" baseFrequency=".02" numOctaves="3" seed="${seed + 7}" result="n2"/>`
+  + '<feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b"/>'
+  + '<feDisplacementMap in="b" in2="n2" scale="40" xChannelSelector="R" yChannelSelector="G" result="w"/>'
+  + '<feComponentTransfer in="w" result="h"><feFuncA type="linear" slope=".55"/></feComponentTransfer>' // 둘레의 옅은 김
+  + '<feMerge><feMergeNode in="h"/><feMergeNode in="s"/></feMerge></filter>';
+const cloudSvg = (cls, seed, n) => {
+  const c = cumulusPuffs(seed, n);
+  return `<svg class="cloud ${cls}" viewBox="0 0 ${CL_W} ${CL_H}"><g filter="url(#sky-${cls})" mask="url(#sky-cl-base)">`
+    + `<g fill="url(#sky-cl-puff)">${c}</g><g fill="url(#sky-cl-shade)" style="mix-blend-mode:multiply">${c}</g></g></svg>`;
 };
-const cloudSvg = (cls, puffs, filter) => `<svg class="cloud ${cls}" viewBox="0 0 400 180"><g filter="url(#${filter})" fill="url(#sky-cl-shade)">`
-  + puffs.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')
-  + `<ellipse cx="${(puffs[0][0] + puffs[puffs.length - 1][0]) / 2}" cy="128" rx="${(puffs[puffs.length - 1][0] - puffs[0][0]) / 2 + 30}" ry="20"/></g></svg>`;
 function skyScene(kind) {
   const s = el('div', { class: `scene sky-scene ${kind}`, 'aria-hidden': 'true' });
   s.innerHTML = '<canvas class="stars"></canvas><div class="twinkle"></div><div class="shoot"></div>'
-    + '<svg class="sky-defs" width="0" height="0"><defs>'
-    + '<linearGradient id="sky-cl-shade" gradientUnits="userSpaceOnUse" x1="0" y1="30" x2="0" y2="150">'
-    + '<stop class="cl-top" offset="0"/><stop class="cl-mid" offset=".55"/><stop class="cl-base" offset="1"/></linearGradient>'
-    + CLOUD_FILTER('sky-cl1', 4, '.013', 36) + CLOUD_FILTER('sky-cl2', 11, '.016', 30) + CLOUD_FILTER('sky-cl3', 23, '.015', 32)
-    + '</defs></svg>'
-    + cloudSvg('c1', CLOUD_PUFFS.a, 'sky-cl1') + cloudSvg('c2', CLOUD_PUFFS.b, 'sky-cl2') + cloudSvg('c3', CLOUD_PUFFS.c, 'sky-cl3')
+    + '<svg class="sky-defs" width="0" height="0"><defs>' + CLOUD_DEFS
+    + CLOUD_FILTER('sky-c1', 3) + CLOUD_FILTER('sky-c2', 17) + CLOUD_FILTER('sky-c3', 41) + '</defs></svg>'
+    + cloudSvg('c1', 3, 40) + cloudSvg('c2', 17, 28) + cloudSvg('c3', 41, 22)
     + '<svg class="hills" viewBox="0 0 1440 180" preserveAspectRatio="none">'
     + '<path class="back" d="M0 70C180 20 360 30 560 78S940 128 1110 70 1360 20 1440 40V180H0Z"/>'
     + '<path class="front" d="M0 120C200 80 380 92 600 128S1000 150 1180 112 1380 82 1440 96V180H0Z"/></svg>';
@@ -143,8 +169,7 @@ function starfield(s, kind) {
   c.width = Math.round(w * dpr); c.height = Math.round(H * dpr);
   const g = c.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  let seed = 20261130;
-  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  const rnd = seeded(20261130);
   const gauss = () => (rnd() + rnd() + rnd() - 1.5) / 1.5;
   const tint = () => { const r = rnd(); return r < .5 ? '255,255,255' : r < .72 ? '206,220,255' : r < .9 ? '255,242,214' : '255,212,170'; };
   // 은하수 띠: 왼쪽 아래에서 오른쪽 위로
