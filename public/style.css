@@ -138,8 +138,10 @@ td select { min-height: 36px; padding: 6px 10px; font-size: .86rem; width: auto;
 td .btn + .btn { margin-left: 6px; }
 td.nowrap { white-space: nowrap; }
 
-.tabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 20px; background: var(--tint); border-radius: 999px; flex-wrap: wrap; }
-.tabs .btn { border-color: transparent; background: transparent; color: var(--muted); }
+/* 좁은 화면에서 줄바꿈되면 알약 모양이 찌그러지므로, 한 줄로 두고 옆으로 밀어 넘긴다 */
+.tabs { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 20px; background: var(--tint); border-radius: 999px; max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs .btn { flex: none; white-space: nowrap; border-color: transparent; background: transparent; color: var(--muted); }
 .tabs .btn:hover { color: var(--ink); }
 .tabs .btn[aria-selected="true"] { background: var(--surface); color: var(--ink); border-color: var(--line); box-shadow: 0 1px 3px rgb(var(--shade) / .06); }
 

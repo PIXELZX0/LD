@@ -296,7 +296,10 @@ document.querySelectorAll('dialog.sheet').forEach((d) => d.addEventListener('cli
 let cur = 'apps';
 async function show(t) {
   cur = t;
-  document.querySelectorAll('[data-t]').forEach((b) => b.setAttribute('aria-selected', b.dataset.t === t));
+  document.querySelectorAll('[data-t]').forEach((b) => {
+    b.setAttribute('aria-selected', b.dataset.t === t);
+    if (b.dataset.t === t) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // 가려진 탭을 고르면 보이게
+  });
   out.replaceChildren(await views[t]());
 }
 document.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => show(b.dataset.t)));
