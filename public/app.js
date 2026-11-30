@@ -91,8 +91,10 @@ function paintSky(e, night = isDark()) {
   if (!e.dataset.sky) turn = night ? 180 : 0;
   else if ((e.dataset.sky === 'night') !== night) turn += 180;
   e.dataset.turn = turn; e.style.setProperty('--turn', `${turn}deg`);
+  const was = e.dataset.sky;
   e.dataset.sky = night ? 'night' : 'day';
   if (night) e.drawStars?.();
+  if (was !== e.dataset.sky) e.fx?.();
 }
 // 하늘 배경 (top.css .scene): 'land' 는 랜딩, 'page' 는 나머지 페이지. 고정된 문자열만 innerHTML 로 넣는다.
 // 구름(낮에만)은 실제 뭉게구름처럼: 밑면은 평평하고 위로 갈수록 솟는 종 모양 안에 크기가 다른 둥근 덩어리를 수십 개 쌓고
@@ -141,29 +143,45 @@ const cloudSvg = (cls, seed, n) => {
   return `<svg class="cloud ${cls}" viewBox="0 0 ${CL_W} ${CL_H}"><g filter="url(#sky-${cls})" mask="url(#sky-cl-base)">`
     + `<g fill="url(#sky-cl-puff)">${c}</g><g fill="url(#sky-cl-shade)" style="mix-blend-mode:multiply">${c}</g></g></svg>`;
 };
+// 낮의 새털구름(권운): 가로로 길게 늘인 프랙탈 잡음에서 밝은 결만 남겨, 높은 하늘에 붓으로 쓸어 놓은 듯한 흰 줄무늬를 낸다.
+const CIRRUS = '<svg class="cirrus" viewBox="0 0 1600 420" preserveAspectRatio="none">'
+  + '<filter id="sky-ci" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">'
+  + '<feTurbulence type="fractalNoise" baseFrequency=".0014 .012" numOctaves="5" seed="11" result="n"/>'
+  + '<feTurbulence type="fractalNoise" baseFrequency=".006 .02" numOctaves="2" seed="4" result="w"/>'
+  + '<feDisplacementMap in="n" in2="w" scale="60" xChannelSelector="R" yChannelSelector="G" result="d"/>' // 결을 살짝 휘게
+  + '<feColorMatrix in="d" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  3.4 0 0 0 -1.62"/></filter>'
+  + '<rect width="1600" height="420" filter="url(#sky-ci)"/></svg>';
+// 언덕: 멀리 있을수록 공기에 가려 푸르고 옅게(대기 원근), 가까울수록 초록이 짙고 능선 위쪽이 빛을 받는다.
+const HILLS = '<svg class="hills" viewBox="0 0 1440 180" preserveAspectRatio="none"><defs>'
+  + '<linearGradient id="sky-h-far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9cddd"/><stop offset="1" stop-color="#d6e2e8"/></linearGradient>'
+  + '<linearGradient id="sky-h-back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe0c3"/><stop offset=".6" stop-color="#dbe8d0"/><stop offset="1" stop-color="#e3eedb"/></linearGradient>'
+  + '<linearGradient id="sky-h-front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c3ddae"/><stop offset=".35" stop-color="#cde3bb"/><stop offset="1" stop-color="#d8eacb"/></linearGradient>'
+  + '</defs>'
+  + '<path class="far" d="M0 50C55 50 55 34 110 34C170 34 170 44 230 44C280 44 280 22 330 22C390 22 390 40 450 40C505 40 505 28 560 28C605 28 605 42 650 42C705 42 705 18 760 18C820 18 820 38 880 38C930 38 930 30 980 30C1035 30 1035 44 1090 44C1145 44 1145 24 1200 24C1260 24 1260 40 1320 40C1380 40 1380 32 1440 32V180H0Z"/>'
+  + '<path class="back" d="M0 70C180 20 360 30 560 78S940 128 1110 70 1360 20 1440 40V180H0Z"/>'
+  + '<path class="front" d="M0 120C200 80 380 92 600 128S1000 150 1180 112 1380 82 1440 96V180H0Z"/></svg>';
 function skyScene(kind) {
   const s = el('div', { class: `scene sky-scene ${kind}`, 'aria-hidden': 'true' });
-  s.innerHTML = '<canvas class="stars"></canvas><div class="twinkle"></div><div class="shoot"></div>'
+  s.innerHTML = '<canvas class="stars"></canvas>' + CIRRUS
     + '<svg class="sky-defs" width="0" height="0"><defs>' + CLOUD_DEFS
     + CLOUD_FILTER('sky-c1', 3) + CLOUD_FILTER('sky-c2', 17) + CLOUD_FILTER('sky-c3', 41) + '</defs></svg>'
-    + cloudSvg('c1', 3, 40) + cloudSvg('c2', 17, 28) + cloudSvg('c3', 41, 22)
-    + '<svg class="hills" viewBox="0 0 1440 180" preserveAspectRatio="none">'
-    + '<path class="back" d="M0 70C180 20 360 30 560 78S940 128 1110 70 1360 20 1440 40V180H0Z"/>'
-    + '<path class="front" d="M0 120C200 80 380 92 600 128S1000 150 1180 112 1380 82 1440 96V180H0Z"/></svg>';
+    + cloudSvg('c3', 41, 22) + cloudSvg('c2', 17, 28) + cloudSvg('c1', 3, 40)
+    + '<canvas class="sky-fx"></canvas><div class="haze"></div>' + HILLS;
   s.drawStars = () => { // 밤이 처음 될 때 한 번 그리고, 창 크기가 바뀌면 다시 그린다
     if (s.dataset.stars) return;
     s.dataset.stars = '1';
     starfield(s, kind);
-    let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => starfield(s, kind), 200); });
   };
+  let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (s.dataset.stars) starfield(s, kind); s.fx(); }, 200); });
+  skyFx(s, kind);
   paintSky(s);
   return s;
 }
 // 밤하늘: 어두운 별이 대부분이고 밝은 별은 드문 실제 하늘처럼, 색도 푸른빛·흰빛·노란빛·주황빛을 섞고,
 // 비스듬한 은하수(옅은 빛 구름 + 촘촘한 잔별 + 어두운 먼지 띠)를 캔버스에 한 번 그린다. 시드를 고정해 늘 같은 하늘.
-// 밝은 별 몇 개는 따로 떠서 저마다 다른 박자로 반짝인다 (.twinkle).
+// 반짝이는 별(s.twinkles)은 따로 골라 두고 skyFx 가 매 순간 그린다.
 function starfield(s, kind) {
-  const c = s.querySelector('canvas.stars'), tw = s.querySelector('.twinkle');
+  const c = s.querySelector('canvas.stars');
   const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
   const H = h * (kind === 'land' ? .8 : .55); // 별이 보이는 높이 (그 아래는 top.css 마스크로 옅어진다)
   c.width = Math.round(w * dpr); c.height = Math.round(H * dpr);
@@ -211,18 +229,142 @@ function starfield(s, kind) {
     const [x, y] = along(rnd(), gauss() * band * .8);
     dot(x, y, .3 + rnd() ** 4 * .5, .15 + rnd() * .35, rnd() < .6 ? '255,255,255' : '255,238,215');
   }
-  tw.replaceChildren();
-  const m = Math.max(5, Math.round(w * H / 120000));
-  for (let i = 0; i < m; i++) {
-    const t = el('i');
-    t.style.setProperty('left', `${(rnd() * 100).toFixed(2)}%`);
-    t.style.setProperty('top', `${(rnd() * H).toFixed(1)}px`);
-    t.style.setProperty('--sz', `${(1.1 + rnd() ** 2 * 1.3).toFixed(2)}px`);
-    t.style.setProperty('--col', `rgb(${tint()})`);
-    t.style.setProperty('--dur', `${(2.2 + rnd() * 3.5).toFixed(2)}s`);
-    t.style.setProperty('--delay', `${(-rnd() * 6).toFixed(2)}s`);
-    tw.append(t);
-  }
+  // 반짝이는 별: 흐린 별 여럿 + 밝은 별 몇 개. 박자가 다른 사인파 셋을 겹쳐 불규칙하게 깜빡인다.
+  const star = (bright) => {
+    const f = () => 2 + rnd() * 9, p = () => rnd() * 7;
+    return { x: rnd() * w, y: rnd() * H, r: bright ? 1 + rnd() ** 2 * 1.4 : .45 + rnd() * .5, a: bright ? .75 + rnd() * .25 : .25 + rnd() * .4,
+      col: tint(), bright, f: [f(), f(), f() * .4], p: [p(), p(), p()] };
+  };
+  s.twinkles = [];
+  for (let i = Math.round(w * H / 5500); i > 0; i--) s.twinkles.push(star(false));
+  for (let i = Math.max(6, Math.round(w * H / 70000)); i > 0; i--) s.twinkles.push(star(true));
+}
+// 움직이는 하늘 (캔버스 .sky-fx, 별과 같은 높이).
+// 밤: 별이 대기에 흔들려 반짝이고(지평선 쪽일수록 세게, 밝은 별은 빛살과 함께 색도 살짝 흔들림), 몇 초에 한 번 제각각
+// 다른 자리·방향·빠르기로 별똥별이 긋고(드물게 초록빛 불덩이 유성), 가끔 인공위성이 천천히 지나간다.
+// 낮: 가끔 멀리서 새 떼가 날갯짓하며 하늘을 가로지른다. 새가 없을 땐 그리기를 멈추고 다음 떼까지 기다린다.
+// 움직임 줄이기를 켰으면 밤에 반짝이는 별만 한 번 그려 둔다.
+function skyFx(s, kind) {
+  const c = s.querySelector('canvas.sky-fx'), g = c.getContext('2d');
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const chat = () => !!document.querySelector('main.chat'); // 채팅 화면엔 새를 띄우지 않는다
+  let W = 0, H = 0, raf = 0, timer = 0, lastDraw = 0, prev = 0;
+  let meteors = [], sats = [], flocks = [];
+  const at = { meteor: 0, sat: 0, flock: 0 };
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const size = () => {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight * (kind === 'land' ? .8 : .55);
+    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  const night = () => s.dataset.sky === 'night';
+  const twinkle = (t) => {
+    for (const q of s.twinkles || []) {
+      const low = q.y / H, k = .35 + low * .55; // 지평선에 가까울수록 공기를 많이 지나 세게 흔들린다
+      const wob = t == null ? .5 : .5 + .5 * (Math.sin(t * q.f[0] + q.p[0]) * .5 + Math.sin(t * q.f[1] + q.p[1]) * .3 + Math.sin(t * q.f[2] + q.p[2]) * .2);
+      const b = q.a * (1 - k * wob);
+      if (!q.bright) { g.fillStyle = `rgba(${q.col},${b})`; g.fillRect(q.x, q.y, q.r * 1.6, q.r * 1.6); continue; }
+      let col = q.col;
+      if (t != null && low > .35) { const h = Math.sin(t * q.f[1] * 1.7 + q.p[2]); col = h > .55 ? '255,214,200' : h < -.55 ? '200,218,255' : col; }
+      const r = q.r * (.8 + b * .35), gr = g.createRadialGradient(q.x, q.y, 0, q.x, q.y, r * 5);
+      gr.addColorStop(0, `rgba(${col},${b * .45})`); gr.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = gr; g.fillRect(q.x - r * 5, q.y - r * 5, r * 10, r * 10);
+      g.fillStyle = `rgba(${col},${Math.min(1, b + .1)})`; g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.fill();
+      if (q.r > 1.5) { // 가장 밝은 별의 가는 빛살
+        const L = r * 7 * b, sp = g.createLinearGradient(q.x - L, 0, q.x + L, 0);
+        sp.addColorStop(0, `rgba(${col},0)`); sp.addColorStop(.5, `rgba(${col},${b * .4})`); sp.addColorStop(1, `rgba(${col},0)`);
+        g.fillStyle = sp; g.fillRect(q.x - L, q.y - .3, L * 2, .6);
+        const sv = g.createLinearGradient(0, q.y - L, 0, q.y + L);
+        sv.addColorStop(0, `rgba(${col},0)`); sv.addColorStop(.5, `rgba(${col},${b * .4})`); sv.addColorStop(1, `rgba(${col},0)`);
+        g.fillStyle = sv; g.fillRect(q.x - .3, q.y - L, .6, L * 2);
+      }
+    }
+  };
+  const meteor = () => {
+    const fire = Math.random() < .12, dir = Math.random() < .5 ? -1 : 1, ang = rand(.3, .95);
+    const v = fire ? rand(380, 600) : rand(600, 1200);
+    return { x: rand(.1, .9) * W, y: rand(0, .45) * H, vx: Math.cos(ang) * v * dir, vy: Math.sin(ang) * v,
+      age: 0, life: fire ? rand(1.1, 1.6) : rand(.35, .9), tail: fire ? rand(.22, .3) : rand(.1, .18), fire,
+      w: fire ? rand(2.2, 3) : rand(1, 1.8), col: fire ? '190,255,215' : '235,240,255' };
+  };
+  const drawMeteor = (m) => {
+    const u = m.age / m.life, a = Math.sin(Math.PI * Math.min(1, u)) ** .6 * (m.fire && u > .85 ? 1.6 : 1);
+    const hx = m.x + m.vx * m.age, hy = m.y + m.vy * m.age, T = Math.min(m.age, m.tail), tx = hx - m.vx * T, ty = hy - m.vy * T;
+    const len = Math.hypot(hx - tx, hy - ty) || 1, nx = -(hy - ty) / len * m.w / 2, ny = (hx - tx) / len * m.w / 2;
+    const gr = g.createLinearGradient(hx, hy, tx, ty);
+    gr.addColorStop(0, `rgba(255,255,255,${Math.min(1, a)})`); gr.addColorStop(.15, `rgba(${m.col},${a * .6})`); gr.addColorStop(1, `rgba(${m.col},0)`);
+    g.fillStyle = gr; g.beginPath(); g.moveTo(hx + nx, hy + ny); g.lineTo(tx, ty); g.lineTo(hx - nx, hy - ny); g.closePath(); g.fill();
+    const R = m.w * (m.fire ? 4 + (u > .85 ? 6 : 0) : 3), hg = g.createRadialGradient(hx, hy, 0, hx, hy, R); // 빛나는 머리 (불덩이는 끝에서 확 타오름)
+    hg.addColorStop(0, `rgba(255,255,255,${Math.min(1, a)})`); hg.addColorStop(.3, `rgba(${m.col},${a * .35})`); hg.addColorStop(1, `rgba(${m.col},0)`);
+    g.fillStyle = hg; g.fillRect(hx - R, hy - R, R * 2, R * 2);
+  };
+  const sat = () => {
+    const ang = rand(-.5, .5) + (Math.random() < .5 ? 0 : Math.PI), v = rand(22, 40), y = rand(.08, .5) * H;
+    const x = Math.cos(ang) > 0 ? -10 : W + 10;
+    return { x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v * .4, age: 0, life: (W + 20) / Math.abs(Math.cos(ang) * v), a: rand(.45, .8), fade: rand(.55, .95) };
+  };
+  const drawSat = (q) => { // 해를 받아 빛나다가 지구 그림자에 들어가며 스르르 사라진다
+    const u = q.age / q.life, a = q.a * Math.min(1, u * 12) * (u > q.fade ? Math.max(0, 1 - (u - q.fade) * 14) : 1);
+    if (a <= 0) return;
+    g.fillStyle = `rgba(240,244,255,${a})`; g.beginPath(); g.arc(q.x + q.vx * q.age, q.y + q.vy * q.age, .9, 0, 7); g.fill();
+  };
+  const flock = () => {
+    const dir = Math.random() < .5 ? 1 : -1, n = 3 + Math.floor(Math.random() * 6), sz = rand(3.5, 6.5), y = rand(.1, .42) * H;
+    const birds = Array.from({ length: n }, (_, i) => ({ // 느슨한 V 자로, 저마다 조금씩 흔들리며
+      dx: -Math.ceil(i / 2) * rand(14, 22) * sz / 5 * dir, dy: (i % 2 ? -1 : 1) * Math.ceil(i / 2) * rand(6, 11) * sz / 5,
+      s: sz * rand(.85, 1.15), f: rand(9, 12), p: rand(0, 7), b: rand(0, 7) }));
+    return { x: dir > 0 ? -40 : W + 40, y, v: rand(55, 85) * dir, age: 0, birds, glide: rand(0, 7) };
+  };
+  const drawFlock = (F) => {
+    g.strokeStyle = 'rgba(46,58,74,.6)'; g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const b of F.birds) {
+      const glide = Math.sin(F.age * .7 + F.glide + b.p) > .55; // 이따금 날개를 펴고 미끄러진다
+      const flap = glide ? .15 : Math.sin(F.age * b.f + b.p), x = F.x + F.v * F.age + b.dx, y = F.y + b.dy + Math.sin(F.age * 1.3 + b.b) * 3 + flap * .6;
+      const s = b.s, tip = -flap * s * .7;
+      g.lineWidth = Math.max(.9, s * .22);
+      g.beginPath(); g.moveTo(x - s, y + tip);
+      g.quadraticCurveTo(x - s * .45, y - s * .25 + tip * .3, x, y);
+      g.quadraticCurveTo(x + s * .45, y - s * .25 + tip * .3, x + s, y + tip); g.stroke();
+    }
+  };
+  const frame = (now) => {
+    raf = 0;
+    const t = now / 1000, dt = Math.min(.1, t - (prev || t));
+    if (now - lastDraw < 38) { raf = requestAnimationFrame(frame); return; } // 초당 25장 정도면 충분하다
+    prev = t; lastDraw = now;
+    g.clearRect(0, 0, W, H);
+    if (night()) {
+      twinkle(t);
+      if (now > at.meteor) { meteors.push(meteor()); at.meteor = now + rand(3500, 11000); }
+      if (now > at.sat) { if (at.sat) sats.push(sat()); at.sat = now + rand(25000, 60000); }
+      meteors = meteors.filter((m) => (m.age += dt) < m.life); meteors.forEach(drawMeteor);
+      sats = sats.filter((q) => (q.age += dt) < q.life); sats.forEach(drawSat);
+      raf = requestAnimationFrame(frame);
+      return;
+    }
+    flocks = flocks.filter((F) => { F.age += dt; const x = F.x + F.v * F.age; return F.v > 0 ? x < W + 160 : x > -160; });
+    flocks.forEach(drawFlock);
+    if (flocks.length) raf = requestAnimationFrame(frame);
+    else wait();
+  };
+  const wait = () => { // 낮에 새가 없을 땐 다음 떼가 올 때까지 쉰다
+    clearTimeout(timer);
+    if (!at.flock) at.flock = performance.now() + rand(4000, 12000);
+    timer = setTimeout(() => {
+      if (night() || still()) return;
+      if (!chat()) flocks.push(flock());
+      at.flock = performance.now() + rand(22000, 50000);
+      prev = 0; raf = requestAnimationFrame(frame);
+    }, Math.max(0, at.flock - performance.now()));
+  };
+  s.fx = () => { // 처음, 낮↔밤이 바뀔 때, 창 크기가 바뀔 때 다시 시작한다
+    cancelAnimationFrame(raf); clearTimeout(timer); raf = 0;
+    meteors = []; sats = []; flocks = []; at.meteor = performance.now() + rand(1500, 5000); at.sat = 0; prev = 0;
+    size(); g.clearRect(0, 0, W, H);
+    if (still()) { if (night()) twinkle(null); return; }
+    if (night()) raf = requestAnimationFrame(frame); else wait();
+  };
 }
 function paintThemeButton(b, t) {
   if (!b.firstChild) b.innerHTML = THEME_ART;
