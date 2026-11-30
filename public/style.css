@@ -81,7 +81,7 @@ h2 { font-size: 1.15rem; letter-spacing: -.01em; margin: 48px 0 14px; display: f
 .panel > .page-head { margin-bottom: 24px; }
 .panel-foot { margin: 20px 0 0; text-align: center; }
 .forgot { margin: -4px 0 0; text-align: center; font-size: .88rem; }
-.empty { text-align: center; color: var(--muted); font-size: .92rem; padding: 36px 16px; border: 1px dashed var(--line); border-radius: var(--radius); margin: 0; }
+.empty { text-align: center; color: var(--muted); font-size: .92rem; padding: 36px 16px; border: 1px dashed var(--line); border-radius: var(--radius); margin: 0; background: var(--surface); }
 
 form { display: grid; gap: 16px; }
 label { display: grid; gap: 6px; font-size: .88rem; font-weight: 600; }
@@ -129,7 +129,7 @@ p.muted:empty { display: none; }
 .list .card .row .tag { margin-top: 2px; }
 .list .card .muted { margin-top: 4px; }
 
-.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); /* 하늘 배경이 비쳐 글씨가 묻히지 않게 */ }
 table { width: 100%; border-collapse: collapse; font-size: .86rem; }
 td, th { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { background: var(--tint); font-weight: 600; color: var(--muted); font-size: .8rem; white-space: nowrap; }
@@ -230,10 +230,10 @@ main.chat { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column
   .steps li { display: grid; grid-template-columns: 32px 1fr; column-gap: 6px; padding: 18px; }
   .steps li::before { grid-row: span 2; margin: 3px 0 0; }
   /* 관리자 표 → 모바일에서는 카드 */
-  .table-wrap.stack { overflow: visible; border: 0; border-radius: 0; }
+  .table-wrap.stack { overflow: visible; border: 0; border-radius: 0; background: none; }
   .stack table, .stack tbody, .stack tr, .stack td { display: block; }
   .stack thead { display: none; }
-  .stack tr { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 16px; margin-bottom: 10px; }
+  .stack tr { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 16px; margin-bottom: 10px; background: var(--surface); }
   .stack td { position: relative; padding: 9px 0 9px 76px; border-bottom: 0; border-top: 1px solid var(--line); min-height: 40px; }
   .stack td:first-child { border-top: 0; }
   .stack td::before { content: attr(data-label); position: absolute; left: 0; top: 11px; color: var(--muted); font-size: .78rem; font-weight: 600; }
@@ -350,7 +350,7 @@ label.check.all { font-weight: 700; font-size: .95rem; padding: 12px 0; border-b
 .mail-search input { flex: 1; min-width: 0; margin: 0; }
 .mail-search .btn { width: auto; flex: none; white-space: nowrap; min-height: 48px; }
 .mail-found { margin: 0 0 8px; font-size: .85rem; }
-.mail-list { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin-bottom: 12px; }
+.mail-list { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin-bottom: 12px; background: var(--surface); }
 .mail-row {
   display: grid; grid-template-columns: minmax(120px, 220px) 1fr auto; gap: 4px 16px; align-items: baseline;
   width: 100%; padding: 14px 18px; border: 0; border-top: 1px solid var(--line); background: var(--surface);
