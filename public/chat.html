@@ -71,7 +71,7 @@ let me, c, note, review, canNote;
 function add(m) {
   msgs.append(el('div', { class: 'msg' + (m.sender_id === me.id ? ' me' : '') },
     el('div', { class: 'who' }, m.sender_id === me.id ? null : avatar(m, 22),
-      el('span', {}, m.nickname + (m.role === 'counselor' || m.role === 'admin' ? ' · ' + ROLE[m.role] : '') + ' · ' + fmt(m.created_at).slice(11))),
+      el('span', {}, m.nickname + (isStaffRole(m) ? ' · ' + ROLE[m.role] : '') + ' · ' + fmt(m.created_at).slice(11))),
     el('div', { class: 'b' }, m.body)));
   if (m.sender_id !== me.id) typing(false); // 메시지가 왔으면 입력 중 표시는 끝
   else if (typingEl.isConnected) msgs.append(typingEl); // 입력 중 표시는 늘 맨 아래
@@ -115,7 +115,7 @@ boot(true).then(async ({ user }) => {
   catch (x) { document.querySelector('main').replaceChildren(el('p', { class: 'wrap' }, x.message)); return; }
   c = data.consultation; note = data.note; review = data.review; canNote = data.can_note;
   render(); data.messages.forEach(add);
-  if (me.id !== c.client_id && (me.role === 'counselor' || me.role === 'admin')) { back.href = '/counselor'; back.textContent = '← 상담사'; }
+  if (me.id !== c.client_id && isStaffRole(me)) { back.href = '/counselor'; back.textContent = '← 상담사'; }
   if (c.status === 'closed') closedNotice();
   if (canNote && new URLSearchParams(location.search).has('note')) openNote();
   const s = await liveSocket();

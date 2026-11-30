@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(190) NULL UNIQUE,
   password_hash VARCHAR(100) NULL,
   nickname VARCHAR(40) NOT NULL,
-  role ENUM('user','counselor','admin') NOT NULL DEFAULT 'user',
+  role ENUM('user','counselor','interviewer','admin') NOT NULL DEFAULT 'user', -- 면접관: 상담사 일 + 상담사 지원자 면접
   is_anonymous TINYINT(1) NOT NULL DEFAULT 0,
   banned TINYINT(1) NOT NULL DEFAULT 0,
   session_ver INT NOT NULL DEFAULT 0,
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS counselor_applications (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
   intro TEXT NOT NULL,
-  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  status ENUM('pending','interview','approved','rejected') NOT NULL DEFAULT 'pending', -- 서류 심사 → 면접 → 승인·거절
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   decided_at DATETIME NULL,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -176,4 +176,34 @@ CREATE TABLE IF NOT EXISTS sanctions (
   FOREIGN KEY (consultation_id) REFERENCES consultations(id) ON DELETE SET NULL,
   FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE SET NULL,
   INDEX (created_at)
+) DEFAULT CHARSET=utf8mb4;
+
+-- 상담사 면접: 지원서 1개에 면접 1개. 면접관(또는 관리자)이 일시를 잡으면 지원서가 'interview' 가 되고,
+-- 그 시간에 면접실(/interview)에서 지원자와 1:1 채팅으로 면접을 본 뒤 면접관이 평가를 남긴다. 승인·거절은 관리자가 한다
+-- 평가(score·verdict·comment)는 면접관·관리자만 보고 지원자에게는 보이지 않는다
+CREATE TABLE IF NOT EXISTS interviews (
+  application_id INT PRIMARY KEY,
+  interviewer_id INT NULL,
+  scheduled_at DATETIME NOT NULL,
+  note VARCHAR(500) NULL,
+  score TINYINT NULL,
+  verdict ENUM('pass','hold','fail') NULL,
+  comment TEXT NULL,
+  evaluated_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (application_id) REFERENCES counselor_applications(id) ON DELETE CASCADE,
+  FOREIGN KEY (interviewer_id) REFERENCES users(id) ON DELETE SET NULL,
+  INDEX (interviewer_id)
+) DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS interview_messages (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  application_id INT NOT NULL,
+  sender_id INT NOT NULL,
+  body TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (application_id) REFERENCES counselor_applications(id) ON DELETE CASCADE,
+  FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX (application_id, id)
 ) DEFAULT CHARSET=utf8mb4;

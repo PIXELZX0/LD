@@ -400,8 +400,12 @@ function el(tag, attrs, ...kids) {
 }
 
 const STATUS = { waiting: '대기중', active: '상담중', closed: '종료' };
-const ROLE = { user: '일반', counselor: '상담사', admin: '관리자' };
+const ROLE = { user: '일반', counselor: '상담사', interviewer: '면접관', admin: '관리자' };
+// 상담사 지원서 상태 (면접관·관리자·지원자 화면 공통)
+const APP_STATUS = { pending: '서류 심사중', interview: '면접', approved: '승인됨', rejected: '거절됨' };
+const VERDICT = { pass: '합격 추천', hold: '보류', fail: '불합격 추천' };
 const statusTag = (s) => el('span', { class: 'tag ' + s }, STATUS[s]);
+const appTag = (s) => el('span', { class: 'tag ' + ({ pending: 'waiting', interview: 'active' }[s] || s) }, APP_STATUS[s]);
 // 별점 표시 (읽기 전용)
 const stars = (n) => el('span', { class: 'rate', 'aria-label': `별점 ${n}점` }, '★'.repeat(n), el('i', {}, '★'.repeat(5 - n)));
 
@@ -414,7 +418,8 @@ function avatar(u, size = 28) {
   return img;
 }
 const whoName = (u) => u.nickname + (u.is_anonymous && !u.nickname.startsWith('익명') ? ' (익명)' : '') + '님';
-const isStaffRole = (u) => u.role === 'counselor' || u.role === 'admin';
+const isStaffRole = (u) => u.role === 'counselor' || u.role === 'interviewer' || u.role === 'admin'; // 면접관도 상담사 일을 한다
+const isJudgeRole = (u) => u.role === 'interviewer' || u.role === 'admin'; // 상담사 지원자 면접
 // 로그아웃하면 이 기기의 푸시 구독도 끊는다 (같은 기기를 쓰는 다른 사람에게 알림이 가지 않게)
 async function logout(e) { e?.preventDefault(); await disablePush(); await api('/api/logout', {}); location.href = '/'; }
 
@@ -771,6 +776,7 @@ const TAB_ICON = {
   '/my': '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
   '/counselor': '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
   '/records': '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
+  '/interviews': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="m16 11 2 2 4-4"/>',
   '/admin': '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/>',
   '/guide': '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/>',
   '/about': '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
@@ -789,6 +795,7 @@ function topbar(user) {
   if (user) {
     nav.append(link('/my', '내 상담'));
     if (isStaffRole(user)) nav.append(link('/counselor', '상담사'), link('/records', '상담 기록'));
+    if (isJudgeRole(user)) nav.append(link('/interviews', '면접'));
     if (user.role === 'admin') nav.append(link('/admin', '관리자'));
     nav.append(link('/guide', '이용방법'));
   } else {
