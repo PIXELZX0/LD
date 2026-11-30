@@ -2,6 +2,8 @@
 process.env.ADMIN_EMAIL ||= 'admin@test.local';
 process.env.ADMIN_PASSWORD ||= 'admin-pass-123';
 process.env.X_CLIENT_ID ||= 'x-test-client';
+process.env.DISCORD_CLIENT_ID ||= 'discord-test-client';
+process.env.DISCORD_CLIENT_SECRET ||= 'discord-test-secret';
 { const k = require('web-push').generateVAPIDKeys(); process.env.VAPID_PUBLIC_KEY ||= k.publicKey; process.env.VAPID_PRIVATE_KEY ||= k.privateKey; }
 const test = require('node:test');
 const assert = require('node:assert');
@@ -592,6 +594,94 @@ test('X 로그인·가입·연결', async () => {
   assert.equal((await adm('/api/admin/users/' + su.body.user.id, { banned: true })).status, 200);
   assert.equal(await viaX(client(), xa), '/login?xerr=banned');
   for (const page of ['/login', '/signup', '/account']) assert.ok((await (await fetch(base + page)).text()).includes('<script src="/app.js">'), page);
+});
+
+// ── 디스코드 로그인: 디스코드 API 도 가짜로 바꿔 끼운다 ──
+const discordauth = require('./discordauth');
+const dCalls = [];
+let dUser;
+discordauth.http = async (u, opts = {}) => {
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const form = opts.body instanceof URLSearchParams ? opts.body : null;
+  dCalls.push({ url: u, form, auth: opts.headers?.Authorization });
+  if (u.endsWith('/oauth2/token')) return form.get('code') === 'good' ? json(200, { access_token: 'dtok-' + dUser.id }) : json(400, { error: 'invalid_grant' });
+  if (u.endsWith('/users/@me')) return json(200, dUser);
+  if (u.endsWith('/oauth2/token/revoke')) return json(200, {});
+  return json(404, {});
+};
+async function viaDiscord(c, user, start = '/api/auth/discord', code = 'good') {
+  dUser = user;
+  const r = await c.go(start);
+  assert.equal(r.status, 302);
+  const to = new URL(r.location, base);
+  if (to.origin === base) return r.location;
+  assert.equal(to.origin + to.pathname, 'https://discord.com/oauth2/authorize');
+  assert.equal(to.searchParams.get('scope'), 'identify');
+  return (await c.go(`/api/auth/discord/callback?code=${code}&state=${to.searchParams.get('state')}`)).location;
+}
+
+test('디스코드 로그인·가입·연결', async () => {
+  const social = (await client()('/api/me')).body.social;
+  assert.equal(social.discord, true); assert.equal(social.x, true);
+  const da = { id: String(Date.now()) + '7', username: 'd_' + rnd(), discriminator: '0', global_name: '디코 사용자' };
+
+  // 처음 보는 디스코드 계정 → 가입 화면, 토큰은 비밀키로 바꾸고 바로 폐기
+  const me = client();
+  assert.equal(await viaDiscord(me, da), '/signup?via=discord');
+  const tok = dCalls.find((x) => x.url.endsWith('/oauth2/token'));
+  assert.equal(tok.auth, 'Basic ' + Buffer.from('discord-test-client:discord-test-secret').toString('base64'));
+  assert.equal(dCalls.at(-1).url.endsWith('/oauth2/token/revoke'), true);
+  assert.deepEqual((await me('/api/signup/discord')).body.pending, { username: da.username, name: da.global_name });
+  assert.equal((await me('/api/signup/x')).body.pending, null); // 다른 서비스의 가입으로는 못 쓴다
+  assert.equal((await me('/api/signup/x', { nickname: '엑스', agree: true })).status, 400);
+  assert.equal((await me('/api/signup/nope')).status, 404);
+  const su = await me('/api/signup/discord', { nickname: '디코', agree: true });
+  assert.equal(su.status, 200); assert.equal(su.body.user.email, null);
+  const acc = (await me('/api/account')).body.user;
+  assert.equal(acc.discord.username, da.username); assert.equal(acc.x, null);
+
+  // 다시 로그인하면 바로 그 회원, 예전 방식 사용자명(이름#1234)은 태그까지 저장
+  const again = client();
+  assert.equal(await viaDiscord(again, { ...da, username: 'old', discriminator: '1234' }, '/api/auth/discord?next=%2Fnew'), '/new');
+  assert.equal((await again('/api/me')).body.user.id, su.body.user.id);
+  assert.equal((await me('/api/account')).body.user.discord.username, 'old#1234');
+
+  // X 로 시작한 state 로는 디스코드 콜백을 통과할 수 없다
+  const s1 = client();
+  const st = new URL((await s1.go('/api/auth/x')).location).searchParams.get('state');
+  assert.equal((await s1.go(`/api/auth/discord/callback?code=good&state=${st}`)).location, '/login?discorderr=expired');
+  const s2 = client();
+  const st2 = new URL((await s2.go('/api/auth/discord')).location).searchParams.get('state');
+  assert.equal((await s2.go(`/api/auth/discord/callback?error=access_denied&state=${st2}`)).location, '/login?discorderr=denied');
+  assert.equal(await viaDiscord(client(), da, '/api/auth/discord', 'bad'), '/login?discorderr=fail');
+
+  // 디스코드뿐이면 해제 불가 → X 를 더 연결하면 디스코드 해제 가능, 그러면 X 가 마지막
+  assert.equal((await me('/api/account/discord/unlink', {})).status, 400);
+  const xa = { id: String(Date.now()) + '8', username: 'x_' + rnd(), name: 'X' };
+  assert.equal(await viaX(me, xa, '/api/auth/x?link=1'), '/account?x=linked');
+  assert.equal((await me('/api/account/discord/unlink', {})).status, 200);
+  assert.equal((await me('/api/account')).body.user.discord, null);
+  assert.equal((await me('/api/account/x/unlink', {})).status, 400);
+  // 다시 연결, 남의 디스코드·두 번째 디스코드는 안 된다
+  assert.equal(await viaDiscord(me, da, '/api/auth/discord?link=1'), '/account?discord=linked');
+  const email = rnd() + '@t.io';
+  const em = client();
+  await em('/api/email/code', { email });
+  assert.equal((await em('/api/signup', { email, password: 'password1', nickname: '메일', code: lastCode(email), agree: true })).status, 200);
+  assert.equal(await viaDiscord(em, da, '/api/auth/discord?link=1'), '/account?discorderr=taken');
+  const db = { id: String(Date.now()) + '9', username: 'd_' + rnd(), discriminator: '0', global_name: null };
+  assert.equal(await viaDiscord(em, db, '/api/auth/discord?link=1'), '/account?discord=linked');
+  const dc = { id: String(Date.now()) + '0', username: 'd_' + rnd(), discriminator: '0' };
+  assert.equal(await viaDiscord(em, dc, '/api/auth/discord?link=1'), '/account?discorderr=already');
+  assert.equal(await viaDiscord(client(), dc, '/api/auth/discord?link=1'), '/login?next=%2Faccount');
+
+  // 관리자 회원 검색에 디스코드 사용자명, 정지된 회원은 디스코드로도 로그인 불가
+  const adm = client();
+  await adm('/api/login', { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD });
+  const found = (await adm('/api/admin/users?q=' + encodeURIComponent(db.username))).body;
+  assert.equal(found.length, 1); assert.equal(found[0].discord_username, db.username);
+  assert.equal((await adm('/api/admin/users/' + su.body.user.id, { banned: true })).status, 200);
+  assert.equal(await viaDiscord(client(), da), '/login?discorderr=banned');
 });
 
 test('익명 상담', async () => {

@@ -4,6 +4,7 @@ Node + Express + socket.io + MySQL. 익명/회원 상담, 상담사 지원·면�
 
 - `server.js` — API, 인증, 실시간 채팅
 - `xauth.js` — X(트위터) 로그인 (OAuth 2.0 + PKCE)
+- `discordauth.js` — 디스코드 로그인 (OAuth 2.0, scope `identify`)
 - `push.js` — 웹 푸시 발송 (VAPID), `public/sw.js` 서비스 워커가 받아서 띄운다
 - `mail.js` — SMTP 메일 발송 (회원가입 이메일 인증)
 - `inbox.js` — 문의 메일함 (관리자 페이지 > 메일함, IMAP 읽기·SMTP 답장, HTML 메일은 격리된 iframe 으로 표시, 받은편지함을 주기적으로 확인해 새 메일 원문을 `mail_cache` 테이블에 저장, 받은 지 30일 지난 읽은 메일 저장본은 자동 삭제 — 메일 서버의 메일은 지우지 않음)
@@ -34,6 +35,8 @@ Node + Express + socket.io + MySQL. 익명/회원 상담, 상담사 지원·면�
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | 웹 푸시 키 (`npx web-push generate-vapid-keys` 로 만든다, 없으면 기기 알림이 꺼지고 종 알림만). 바꾸면 기존 구독이 모두 끊김 |
 | `VAPID_SUBJECT` | 푸시 서비스에 알릴 연락처 (기본 `mailto:contact@yourloveour.design`) |
 | `X_REDIRECT_URI` | X 콜백 주소 (선택, 기본 `요청 프로토콜+호스트/api/auth/x/callback`) |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | 디스코드 로그인 OAuth2 Client ID / Secret (둘 다 있어야 디스코드 버튼이 보임) |
+| `DISCORD_REDIRECT_URI` | 디스코드 콜백 주소 (선택, 기본 `요청 프로토콜+호스트/api/auth/discord/callback`) |
 
 `SMTP_HOST` 가 없으면 개발 환경에선 인증번호를 콘솔에 출력하고, 운영(`NODE_ENV=production`)에선 회원가입이 막혀요.
 
@@ -43,6 +46,12 @@ X 로그인: [X 개발자 포털](https://developer.x.com)에서 앱의 User aut
 OAuth 2.0 Client ID·Secret 을 env 에 넣어요. 처음 보는 X 계정은 약관 동의·닉네임을 받아 새로 가입시키고(이메일·비밀번호 없음),
 회원은 `내 정보`에서 X 를 연결·해제하고, X 로만 가입한 회원은 이메일 인증 + 비밀번호로 이메일 로그인을 추가할 수 있어요. 로그인 방법(이메일+비밀번호 / X / 패스키)이 하나도 남지 않게 되는 해제·삭제는 막아요.
 X 토큰은 프로필을 한 번 읽고 바로 폐기해요 (저장 안 함).
+
+디스코드 로그인: [디스코드 개발자 포털](https://discord.com/developers/applications)에서 앱을 만들고 OAuth2 > Redirects 에
+`https://yourloveour.design/api/auth/discord/callback` 을 넣은 뒤 Client ID·Client Secret 을 env 에 넣어요 (scope 는 `identify` 만, 이메일은 받지 않음).
+X 와 똑같이 처음 보는 계정은 약관 동의·닉네임을 받아 가입시키고, `내 정보`에서 연결·해제해요. 회원당 X 하나·디스코드 하나까지 연결할 수 있고,
+로그인 방법(이메일+비밀번호 / X / 디스코드 / 패스키)이 하나도 남지 않게 되는 해제·삭제는 막아요. 디스코드 토큰도 프로필을 한 번 읽고 바로 폐기해요.
+로그인 결과는 `?xerr=` / `?x=linked`, `?discorderr=` / `?discord=linked` 로 돌려보내요.
 
 상담사 면접: 역할은 일반·상담사·면접관·관리자. 면접관은 상담사 일(상담 수락·기록)에 더해 상담사 지원자의 면접을 봐요 (관리자가 회원 탭에서 역할을 줌).
 지원서(서류 심사중) → 면접관이 `면접`(/interviews)에서 스스로 맡아 일시·안내를 정하거나, 관리자가 아무 면접관(관리자 포함)에게 맡김 → 지원서가 '면접'이 되고 지원자에게 알림,

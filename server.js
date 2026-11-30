@@ -11,6 +11,7 @@ const { pool, init, url } = require('./db');
 const mail = require('./mail');
 const inbox = require('./inbox');
 const xauth = require('./xauth');
+const discordauth = require('./discordauth');
 const push = require('./push');
 
 const CATEGORIES = ['연애', '인간관계', '진로', '학업', '가족', '직장', '건강', '기타'];
@@ -118,7 +119,7 @@ function fail(key) {
 
 app.get('/healthz', (req, res) => res.type('text').send('ok\n'));
 
-app.get('/api/me', (req, res) => res.json({ user: pub(req.user), categories: CATEGORIES, social: { x: xauth.enabled } }));
+app.get('/api/me', (req, res) => res.json({ user: pub(req.user), categories: CATEGORIES, social: socialOn() }));
 
 app.post('/api/anon', wrap(async (req, res) => {
   if (req.user) return res.json({ user: pub(req.user) });
@@ -257,76 +258,94 @@ app.post('/api/password/reset', wrap(async (req, res) => {
 
 app.post('/api/logout', (req, res) => req.session.destroy(() => res.json({ ok: true })));
 
-// ── X 로그인·가입·계정 연결 ──
-// /api/auth/x → X 동의 화면 → /api/auth/x/callback
-//   이미 연결된 X 계정이면 그 회원으로 로그인, 처음 보는 계정이면 /signup?via=x 에서 약관 동의·닉네임을 받아 가입
-//   ?link=1 (로그인한 회원) 이면 지금 계정에 X 를 연결한다
-const X_TTL = 10 * 60 * 1000;
-const xRedirect = (req) => process.env.X_REDIRECT_URI || `${req.protocol}://${req.get('host')}/api/auth/x/callback`;
+// ── X·디스코드 로그인·가입·계정 연결 ──
+// /api/auth/:provider → 그 서비스의 동의 화면 → /api/auth/:provider/callback
+//   이미 연결된 계정이면 그 회원으로 로그인, 처음 보는 계정이면 /signup?via=:provider 에서 약관 동의·닉네임을 받아 가입
+//   ?link=1 (로그인한 회원) 이면 지금 계정에 연결한다. 회원당 서비스마다 계정 하나.
+// 결과는 ?{provider}err=코드 (예: xerr, discorderr) 또는 ?{provider}=linked 로 돌려보낸다
+const SOCIAL = {
+  x: { mod: xauth, name: 'X', redirect: 'X_REDIRECT_URI' },
+  discord: { mod: discordauth, name: '디스코드', redirect: 'DISCORD_REDIRECT_URI' },
+};
+const PROVIDERS = Object.keys(SOCIAL);
+const socialOn = () => Object.fromEntries(PROVIDERS.map((p) => [p, SOCIAL[p].mod.enabled]));
+const OAUTH_TTL = 10 * 60 * 1000;
+const oauthRedirect = (req, p) => process.env[SOCIAL[p].redirect] || `${req.protocol}://${req.get('host')}/api/auth/${p}/callback`;
 const safeNext = (v) => (typeof v === 'string' && /^\/(?![/\\])/.test(v) ? v : '/my');
-const xAccount = async (userId) => (await q("SELECT username, created_at FROM social_accounts WHERE provider = 'x' AND user_id = ?", [userId]))[0] || null;
-const xPending = (req) => { const p = req.session.xsignup; return p && p.exp > Date.now() ? p : null; };
+// 회원에게 연결된 계정들 { x: { username, created_at } | null, discord: … }
+async function socialAccounts(userId) {
+  const rows = await q('SELECT provider, username, created_at FROM social_accounts WHERE user_id = ?', [userId]);
+  return Object.fromEntries(PROVIDERS.map((p) => {
+    const r = rows.find((x) => x.provider === p);
+    return [p, r ? { username: r.username, created_at: r.created_at } : null];
+  }));
+}
+const socialPending = (req, p) => { const s = req.session.socialSignup; return s && s.provider === p && s.exp > Date.now() ? s : null; };
 const sameStr = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const saveSession = (req) => new Promise((ok, no) => req.session.save((e) => (e ? no(e) : ok())));
+const provider = (req, res, next) => (SOCIAL[req.params.provider] ? next() : res.status(404).json({ error: '없는 로그인 방법이에요.' }));
 
-app.get('/api/auth/x', wrap(async (req, res) => {
+app.get('/api/auth/:provider', provider, wrap(async (req, res) => {
+  const p = req.params.provider, { mod } = SOCIAL[p];
   const link = req.query.link === '1';
-  if (!xauth.enabled) return res.redirect((link ? '/account' : '/login') + '?xerr=off');
+  if (!mod.enabled) return res.redirect((link ? '/account' : '/login') + `?${p}err=off`);
   if (link && (!req.user || req.user.is_anonymous)) return res.redirect('/login?next=%2Faccount');
-  const s = xauth.start(xRedirect(req));
-  req.session.xauth = { state: s.state, verifier: s.verifier, link: link ? req.user.id : 0, next: safeNext(req.query.next), exp: Date.now() + X_TTL };
+  const s = mod.start(oauthRedirect(req, p));
+  req.session.oauth = { provider: p, state: s.state, verifier: s.verifier, link: link ? req.user.id : 0, next: safeNext(req.query.next), exp: Date.now() + OAUTH_TTL };
   await saveSession(req);
   res.redirect(s.url);
 }));
 
-app.get('/api/auth/x/callback', wrap(async (req, res) => {
-  const st = req.session.xauth;
+app.get('/api/auth/:provider/callback', provider, wrap(async (req, res) => {
+  const p = req.params.provider, { mod } = SOCIAL[p];
+  const st = req.session.oauth;
   // state 는 한 번만 쓴다: 지운 것을 먼저 저장해 둔다 (응답이 끝날 때의 자동 저장을 기다리면 그 사이에 재사용될 수 있다)
-  if (st) { delete req.session.xauth; await saveSession(req); }
+  if (st) { delete req.session.oauth; await saveSession(req); }
   const back = st?.link ? '/account' : '/login';
-  const oops = (code, path = back) => res.redirect(`${path}?xerr=${code}`);
-  if (!st || st.exp < Date.now() || !sameStr(req.query.state, st.state)) return oops('expired');
-  if (req.query.error || typeof req.query.code !== 'string') return oops('denied'); // 사용자가 X 화면에서 취소
-  let p;
-  try { p = await xauth.profile(req.query.code, st.verifier, xRedirect(req)); } catch (e) {
-    console.warn('x login failed', e.message);
+  const oops = (code, path = back) => res.redirect(`${path}?${p}err=${code}`);
+  if (!st || st.provider !== p || st.exp < Date.now() || !sameStr(req.query.state, st.state)) return oops('expired');
+  if (req.query.error || typeof req.query.code !== 'string') return oops('denied'); // 사용자가 동의 화면에서 취소
+  let prof;
+  try { prof = await mod.profile(req.query.code, st.verifier, oauthRedirect(req, p)); } catch (e) {
+    console.warn(`${p} login failed`, e.message);
     return oops('fail');
   }
-  const [linked] = await q("SELECT user_id FROM social_accounts WHERE provider = 'x' AND subject = ?", [p.id]);
+  const [linked] = await q('SELECT user_id FROM social_accounts WHERE provider = ? AND subject = ?', [p, prof.id]);
 
   if (st.link) {
     if (!req.user || req.user.id !== st.link) return oops('expired', '/login');
-    if (linked) return linked.user_id === req.user.id ? res.redirect('/account?x=linked') : oops('taken');
+    if (linked) return linked.user_id === req.user.id ? res.redirect(`/account?${p}=linked`) : oops('taken');
     try {
-      await q("INSERT INTO social_accounts (provider, subject, user_id, username) VALUES ('x', ?, ?, ?)", [p.id, req.user.id, p.username]);
+      await q('INSERT INTO social_accounts (provider, subject, user_id, username) VALUES (?, ?, ?, ?)', [p, prof.id, req.user.id, prof.username]);
     } catch (e) {
-      if (e.code === 'ER_DUP_ENTRY') return oops(await xAccount(req.user.id) ? 'already' : 'taken');
+      if (e.code === 'ER_DUP_ENTRY') return oops((await socialAccounts(req.user.id))[p] ? 'already' : 'taken');
       throw e;
     }
-    return res.redirect('/account?x=linked');
+    return res.redirect(`/account?${p}=linked`);
   }
 
   if (linked) {
     const user = await getUser(linked.user_id);
     if (!user) return oops('banned');
-    await q("UPDATE social_accounts SET username = ? WHERE provider = 'x' AND subject = ?", [p.username, p.id]); // X 아이디는 바뀔 수 있다
+    await q('UPDATE social_accounts SET username = ? WHERE provider = ? AND subject = ?', [prof.username, p, prof.id]); // 아이디는 바뀔 수 있다
     await login(req, user);
     return res.redirect(st.next);
   }
-  // 처음 보는 X 계정: 가입 화면에서 약관 동의·닉네임을 받는다 (X 이름은 닉네임 기본값으로만 쓰고 저장하지 않음)
-  req.session.xsignup = { id: p.id, username: p.username, name: p.name, next: st.next, exp: Date.now() + X_TTL };
+  // 처음 보는 계정: 가입 화면에서 약관 동의·닉네임을 받는다 (표시 이름은 닉네임 기본값으로만 쓰고 저장하지 않음)
+  req.session.socialSignup = { provider: p, id: prof.id, username: prof.username, name: prof.name, next: st.next, exp: Date.now() + OAUTH_TTL };
   await saveSession(req);
-  res.redirect('/signup?via=x');
+  res.redirect(`/signup?via=${p}`);
 }));
 
-app.get('/api/signup/x', (req, res) => {
-  const p = xPending(req);
-  res.json({ pending: p ? { username: p.username, name: p.name } : null });
+app.get('/api/signup/:provider', provider, (req, res) => {
+  const s = socialPending(req, req.params.provider);
+  res.json({ pending: s ? { username: s.username, name: s.name } : null });
 });
 
-app.post('/api/signup/x', wrap(async (req, res) => {
-  const p = xPending(req);
-  if (!p) return res.status(400).json({ error: '시간이 지났어요. X로 가입하기를 다시 눌러주세요.' });
+app.post('/api/signup/:provider', provider, wrap(async (req, res) => {
+  const p = req.params.provider, { name } = SOCIAL[p];
+  const s = socialPending(req, p);
+  if (!s) return res.status(400).json({ error: `시간이 지났어요. ${name}로 가입하기를 다시 눌러주세요.` });
   const nickname = String(req.body.nickname || '').trim();
   if (nickname.length < 1 || nickname.length > 20) return res.status(400).json({ error: '닉네임은 1~20자로 해주세요.' });
   if (req.body.agree !== true) return res.status(400).json({ error: '필수 약관에 모두 동의해주세요.' });
@@ -336,37 +355,38 @@ app.post('/api/signup/x', wrap(async (req, res) => {
     await conn.beginTransaction();
     const [r] = await conn.query('INSERT INTO users (nickname, terms_ver, agreed_at) VALUES (?, ?, NOW())', [nickname, TERMS_VER]);
     id = r.insertId;
-    await conn.query("INSERT INTO social_accounts (provider, subject, user_id, username) VALUES ('x', ?, ?, ?)", [p.id, id, p.username]);
+    await conn.query('INSERT INTO social_accounts (provider, subject, user_id, username) VALUES (?, ?, ?, ?)', [p, s.id, id, s.username]);
     await conn.commit();
   } catch (e) {
     await conn.rollback();
     if (e.code === 'ER_DUP_ENTRY') {
-      delete req.session.xsignup;
-      return res.status(409).json({ error: '이미 가입된 X 계정이에요. X로 로그인해주세요.' });
+      delete req.session.socialSignup;
+      return res.status(409).json({ error: `이미 가입된 ${name} 계정이에요. ${name}로 로그인해주세요.` });
     }
     throw e;
   } finally { conn.release(); }
   const user = await getUser(id);
-  await login(req, user); // 세션을 새로 만들면서 xsignup 도 사라진다
-  res.json({ user: pub(user), next: p.next });
+  await login(req, user); // 세션을 새로 만들면서 socialSignup 도 사라진다
+  res.json({ user: pub(user), next: s.next });
 }));
 
-// 로그인할 방법이 하나도 남지 않게 되는 변경은 막는다 (이메일+비밀번호 / X / 패스키)
+// 로그인할 방법이 하나도 남지 않게 되는 변경은 막는다 (이메일+비밀번호 / X / 디스코드 / 패스키)
 async function loginMethods(user) {
-  const [[pk], x] = await Promise.all([q('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?', [user.id]), xAccount(user.id)]);
-  return { password: !!(user.email && user.password_hash), x: !!x, passkeys: Number(pk.n) };
+  const [[pk], social] = await Promise.all([q('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?', [user.id]), socialAccounts(user.id)]);
+  return { password: !!(user.email && user.password_hash), social, socials: Object.values(social).filter(Boolean).length, passkeys: Number(pk.n) };
 }
 
-app.post('/api/account/x/unlink', auth(), wrap(async (req, res) => {
+app.post('/api/account/:provider/unlink', provider, auth(), wrap(async (req, res) => {
+  const p = req.params.provider, { name } = SOCIAL[p];
   const m = await loginMethods(req.user);
-  if (!m.x) return res.status(404).json({ error: '연결된 X 계정이 없어요.' });
-  if (!m.password && !m.passkeys)
-    return res.status(400).json({ error: 'X 말고는 로그인할 방법이 없어서 연결을 해제할 수 없어요. 먼저 이메일 로그인이나 패스키를 추가해주세요.' });
-  await q("DELETE FROM social_accounts WHERE provider = 'x' AND user_id = ?", [req.user.id]);
+  if (!m.social[p]) return res.status(404).json({ error: `연결된 ${name} 계정이 없어요.` });
+  if (!m.password && !m.passkeys && m.socials <= 1)
+    return res.status(400).json({ error: `${name} 말고는 로그인할 방법이 없어서 연결을 해제할 수 없어요. 먼저 이메일 로그인이나 패스키를 추가해주세요.` });
+  await q('DELETE FROM social_accounts WHERE provider = ? AND user_id = ?', [p, req.user.id]);
   res.json({ ok: true });
 }));
 
-// X 로 가입한 회원이 이메일 로그인(이메일 인증 + 비밀번호)을 추가한다
+// X·디스코드로 가입한 회원이 이메일 로그인(이메일 인증 + 비밀번호)을 추가한다
 app.post('/api/account/email', auth(), wrap(async (req, res) => {
   if (req.user.is_anonymous) return res.status(403).json({ error: '회원만 이메일을 등록할 수 있어요.' });
   if (req.user.email) return res.status(400).json({ error: '이미 이메일이 등록돼 있어요.' });
@@ -390,8 +410,8 @@ app.post('/api/account/email', auth(), wrap(async (req, res) => {
 
 // ── 내 정보 ──
 app.get('/api/account', auth(), wrap(async (req, res) => {
-  const x = req.user.is_anonymous ? null : await xAccount(req.user.id);
-  res.json({ user: { ...pub(req.user), created_at: req.user.created_at, has_password: !!req.user.password_hash, x }, social: { x: xauth.enabled } });
+  const social = req.user.is_anonymous ? Object.fromEntries(PROVIDERS.map((p) => [p, null])) : await socialAccounts(req.user.id);
+  res.json({ user: { ...pub(req.user), created_at: req.user.created_at, has_password: !!req.user.password_hash, ...social }, social: socialOn() });
 }));
 
 app.post('/api/account/nickname', auth(), wrap(async (req, res) => {
@@ -532,7 +552,7 @@ app.post('/api/passkey/register/options', auth(), member, wrap(async (req, res) 
     rpName: 'Love Design',
     rpID: rp(req).rpID,
     userID: userHandle(req.user.id),
-    userName: req.user.email || (await xAccount(req.user.id).then((x) => x && '@' + x.username)) || req.user.nickname,
+    userName: req.user.email || (await socialAccounts(req.user.id).then((a) => (a.x || a.discord) && '@' + (a.x || a.discord).username)) || req.user.nickname,
     userDisplayName: req.user.nickname,
     attestationType: 'none',
     excludeCredentials: mine.map((p) => ({ id: p.id, transports: p.transports ? p.transports.split(',') : undefined })),
@@ -573,8 +593,8 @@ app.get('/api/passkeys', auth(), member, wrap(async (req, res) => {
 
 app.post('/api/passkeys/delete', auth(), member, wrap(async (req, res) => {
   const m = await loginMethods(req.user);
-  if (!m.password && !m.x && m.passkeys <= 1)
-    return res.status(400).json({ error: '마지막 로그인 방법이라 삭제할 수 없어요. 먼저 X 계정을 연결해주세요.' });
+  if (!m.password && !m.socials && m.passkeys <= 1)
+    return res.status(400).json({ error: '마지막 로그인 방법이라 삭제할 수 없어요. 먼저 X나 디스코드 계정을 연결해주세요.' });
   const r = await q('DELETE FROM passkeys WHERE id = ? AND user_id = ?', [String(req.body.id || ''), req.user.id]);
   if (!r.affectedRows) return res.status(404).json({ error: '없는 패스키예요.' });
   res.json({ ok: true });
@@ -1076,17 +1096,18 @@ app.post('/api/admin/applications/:id/:decision', admin, wrap(async (req, res) =
 }));
 
 // 회원 목록: 일회성 익명 손님(/api/anon)은 빼고 가입한 회원만
-// 검색(닉네임·이메일·X 아이디) + 필터: role=user|counselor|admin
+// 검색(닉네임·이메일·X 아이디·디스코드 사용자명) + 필터: role=user|counselor|admin
 app.get('/api/admin/users', admin, wrap(async (req, res) => {
   const where = ['u.is_anonymous = 0'], args = [];
   const s = String(req.query.q || '').trim().slice(0, 100);
   if (s) {
     const like = '%' + s.replace(/[\\%_]/g, '\\$&') + '%'; // % _ 는 글자 그대로 찾는다
-    where.push('(u.nickname LIKE ? OR u.email LIKE ? OR sx.username LIKE ?)'); args.push(like, like, like);
+    where.push('(u.nickname LIKE ? OR u.email LIKE ? OR sx.username LIKE ? OR sd.username LIKE ?)'); args.push(like, like, like, like);
   }
   if (ROLES.includes(req.query.role)) { where.push('u.role = ?'); args.push(req.query.role); }
-  res.json(await q(`SELECT u.id, u.email, u.nickname, u.role, u.banned, u.created_at, sx.username AS x_username
+  res.json(await q(`SELECT u.id, u.email, u.nickname, u.role, u.banned, u.created_at, sx.username AS x_username, sd.username AS discord_username
     FROM users u LEFT JOIN social_accounts sx ON sx.user_id = u.id AND sx.provider = 'x'
+    LEFT JOIN social_accounts sd ON sd.user_id = u.id AND sd.provider = 'discord'
     WHERE ${where.join(' AND ')} ORDER BY u.id DESC LIMIT 500`, args));
 }));
 

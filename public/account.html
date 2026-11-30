@@ -74,23 +74,23 @@
   <section id="anonNote" hidden>
     <div class="card soft">
       <p>지금은 <b>익명</b>으로 이용 중이에요. 이 브라우저를 벗어나면 상담 기록을 다시 볼 수 없어요.</p>
-      <p><a href="/signup">회원가입</a>하면 닉네임·비밀번호·패스키·X 로그인을 설정하고 어디서든 기록을 볼 수 있어요.</p>
+      <p><a href="/signup">회원가입</a>하면 닉네임·비밀번호·패스키·X·디스코드 로그인을 설정하고 어디서든 기록을 볼 수 있어요.</p>
     </div>
   </section>
 
   <div id="memberOnly" hidden>
-    <section id="xSection" hidden>
-      <h2>X 계정 연결</h2>
+    <section id="socialSection" hidden>
+      <h2>외부 계정 연결</h2>
       <div class="card">
-        <div class="x-link" id="xLink"></div>
-        <p class="err" id="xMsg"></p>
+        <div class="social-links" id="socialLinks"></div>
+        <p class="err" id="socialMsg"></p>
       </div>
     </section>
 
     <section id="emSection" hidden>
       <h2>이메일 로그인 추가</h2>
       <div class="card">
-        <p class="muted">지금은 X로만 로그인해요. 이메일을 인증하고 비밀번호를 정하면 X 없이도 이메일로 로그인할 수 있어요.</p>
+        <p class="muted">지금은 <span id="emVia">X</span>로만 로그인해요. 이메일을 인증하고 비밀번호를 정하면 <span id="emVia2">X</span> 없이도 이메일로 로그인할 수 있어요.</p>
         <form id="emForm">
           <label>이메일
             <span class="inline">
@@ -170,7 +170,7 @@
 const ok = (node, text) => { node.textContent = text; node.classList.add('ok'); };
 const bad = (node, text) => { node.textContent = text; node.classList.remove('ok'); };
 
-const xr = xResult();
+const sr = socialResult();
 boot(true).then(async () => {
   notiCard.replaceWith(deviceNotesCard());
   const { user, social } = await api('/api/account');
@@ -184,24 +184,27 @@ boot(true).then(async () => {
   nickEdit.hidden = false;
   showLogin(user);
   memberOnly.hidden = false;
-  showX(user.x, social.x);
-  if (xr.error) bad(xMsg, xr.error);
-  else if (xr.ok === 'linked') ok(xMsg, 'X 계정을 연결했어요. 이제 X로도 로그인할 수 있어요.');
+  showSocial(user, social);
+  if (sr.error) bad(socialMsg, sr.error);
+  else if (sr.ok === 'linked') { const n = SOCIAL[sr.provider].name; ok(socialMsg, `${n} 계정을 연결했어요. 이제 ${n}로도 로그인할 수 있어요.`); }
   loadPasskeys();
 });
 
 function showInfo(user) {
   const row = (k, v) => [el('dt', {}, k), el('dd', {}, v)];
   info.replaceChildren(
-    ...(user.is_anonymous ? row('계정', '익명') : user.email ? row('이메일', user.email) : row('계정', 'X로 가입')),
+    ...(user.is_anonymous ? row('계정', '익명') : user.email ? row('이메일', user.email) : row('계정', `${linkedNames(user)}로 가입`)),
     ...row('역할', ROLE[user.role]),
     ...row('가입일', fmt(user.created_at).slice(0, 10)));
 }
-// X 로 가입한 회원은 이메일·비밀번호가 없다 → 비밀번호 변경 대신 이메일 로그인 추가를 보여 준다
+// 연결된 외부 계정 이름들, 예: 'X·디스코드'
+const linkedNames = (user) => Object.keys(SOCIAL).filter((p) => user[p]).map((p) => SOCIAL[p].name).join('·') || '외부 계정';
+// X·디스코드로 가입한 회원은 이메일·비밀번호가 없다 → 비밀번호 변경 대신 이메일 로그인 추가를 보여 준다
 function showLogin(user) {
   pwUser.value = user.email || '';
   pwSection.hidden = !user.has_password;
   emSection.hidden = !!user.email;
+  emVia.textContent = emVia2.textContent = linkedNames(user);
 }
 
 // ── 이메일 로그인 추가 (회원가입과 같은 인증번호) ──
@@ -235,29 +238,33 @@ emForm.onsubmit = async (e) => {
   } catch (x) { bad(emMsg, x.message); }
 };
 
-// ── X 계정: 연결하면 X로 로그인할 수 있다 ──
-function showX(x, enabled) {
-  xSection.hidden = !x && !enabled;
-  if (x) {
-    const who = el('span', { class: 'who' }, '@' + x.username);
-    who.insertAdjacentHTML('afterbegin', X_ICON);
-    xLink.replaceChildren(
-      el('div', {}, who, el('div', { class: 'muted' }, `${fmt(x.created_at)} 연결 · X로 로그인할 수 있어요`)),
-      el('button', { type: 'button', class: 'btn sm', onclick: unlinkX }, '연결 해제'));
-  } else {
-    const btn = xButton('X 계정 연결하기', '/api/auth/x?link=1');
+// ── X·디스코드 계정: 연결하면 그 계정으로 로그인할 수 있다 (서비스가 꺼져 있어도 이미 연결된 건 보여서 해제할 수 있게) ──
+function showSocial(user, enabled) {
+  const rows = Object.keys(SOCIAL).filter((p) => user[p] || enabled[p]).map((p) => {
+    const { name, icon } = SOCIAL[p], a = user[p];
+    if (a) {
+      const who = el('span', { class: 'who' }, '@' + a.username);
+      who.insertAdjacentHTML('afterbegin', icon); // 고정된 아이콘 문자열만 넣는다
+      return el('div', { class: 'x-link' },
+        el('div', {}, who, el('div', { class: 'muted' }, `${fmt(a.created_at)} 연결 · ${name}로 로그인할 수 있어요`)),
+        el('button', { type: 'button', class: 'btn sm', onclick: () => unlinkSocial(p) }, '연결 해제'));
+    }
+    const btn = socialButton(p, `${name} 계정 연결하기`, `/api/auth/${p}?link=1`);
     btn.classList.remove('wide');
-    xLink.replaceChildren(el('p', { class: 'muted' }, 'X 계정을 연결하면 비밀번호 없이 X로 로그인할 수 있어요.'), btn);
-  }
+    return el('div', { class: 'x-link' }, el('p', { class: 'muted' }, `${name} 계정을 연결하면 비밀번호 없이 ${name}로 로그인할 수 있어요.`), btn);
+  });
+  socialSection.hidden = !rows.length;
+  socialLinks.replaceChildren(...rows);
 }
-async function unlinkX() {
-  if (!confirm('X 계정 연결을 해제할까요? 해제하면 X로는 로그인할 수 없어요.')) return;
+async function unlinkSocial(p) {
+  const { name } = SOCIAL[p];
+  if (!confirm(`${name} 계정 연결을 해제할까요? 해제하면 ${name}로는 로그인할 수 없어요.`)) return;
   try {
-    await api('/api/account/x/unlink', {});
+    await api(`/api/account/${p}/unlink`, {});
     const { user, social } = await api('/api/account');
-    showX(user.x, social.x);
-    ok(xMsg, 'X 계정 연결을 해제했어요.');
-  } catch (x) { bad(xMsg, x.message); }
+    showSocial(user, social); showInfo(user); showLogin(user);
+    ok(socialMsg, `${name} 계정 연결을 해제했어요.`);
+  } catch (x) { bad(socialMsg, x.message); }
 }
 
 // ── 닉네임: 이름 옆 '수정'을 누르면 그 자리에서 고친다 ──

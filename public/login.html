@@ -60,12 +60,16 @@ const nextPath = () => {
   const next = new URLSearchParams(location.search).get('next');
   return next && next.startsWith('/') && !next.startsWith('//') ? next : '/my';
 };
-const xr = xResult();
-if (xr.error) err.textContent = xr.error;
+const sr = socialResult();
+if (sr.error) err.textContent = sr.error;
 boot().then(({ user, social }) => {
   if (user && !user.is_anonymous) return (location.href = '/my');
-  // X 로 처음 로그인하면 가입 화면으로 이어진다
-  if (social.x) { window.alt.hidden = false; altList.append(xButton('X로 로그인', '/api/auth/x?next=' + encodeURIComponent(nextPath()))); }
+  // X·디스코드로 처음 로그인하면 가입 화면으로 이어진다
+  for (const p of Object.keys(SOCIAL)) {
+    if (!social[p]) continue;
+    window.alt.hidden = false;
+    altList.append(socialButton(p, `${SOCIAL[p].name}로 로그인`, `/api/auth/${p}?next=` + encodeURIComponent(nextPath())));
+  }
 });
 const pkMsg = (x) => (x.code ? '패스키를 사용할 수 없어요. 비밀번호로 로그인해주세요.' : x.message);
 const done = () => { location.href = nextPath(); };

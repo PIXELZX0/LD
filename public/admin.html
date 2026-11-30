@@ -68,7 +68,8 @@ const table = (head, rows) => {
 };
 const userState = { role: '', q: '' };
 const userTable = (rows) => table(['닉네임', '이메일·X', '역할', '상태'], rows.map((x) => el('tr', {},
-  el('td', {}, x.nickname), el('td', {}, x.email, x.x_username ? el('div', { class: 'muted' }, 'X @' + x.x_username) : null),
+  el('td', {}, x.nickname), el('td', {}, x.email, x.x_username ? el('div', { class: 'muted' }, 'X @' + x.x_username) : null,
+    x.discord_username ? el('div', { class: 'muted' }, '디스코드 @' + x.discord_username) : null),
   el('td', {}, x.id === me.id ? ROLE[x.role] : el('select', { onchange: (e) => act(() => api('/api/admin/users/' + x.id, { role: e.target.value }))() },
     Object.entries(ROLE).map(([k, v]) => el('option', { value: k, selected: k === x.role }, v)))),
   el('td', { class: 'nowrap' }, x.id === me.id ? null : el('button', { class: 'btn sm', onclick: act(() => api('/api/admin/users/' + x.id, { banned: !x.banned })) }, x.banned ? '정지 해제' : '정지')))));
