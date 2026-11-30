@@ -84,7 +84,7 @@ const THEME_ART = // 고정된 문자열만 innerHTML 로 넣는다
   + '<span class="orbit"><span class="sun"></span><span class="moon"></span></span>'
   + '<span class="cloud"></span><span class="hill"></span></span><span class="auto" aria-hidden="true">A</span>';
 const nextTheme = (t) => THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];
-// 하늘 그림(테마 버튼, 랜딩 배경 .sky-scene)의 낮·밤: data-sky 와 해·달 바퀴의 각도 --turn.
+// 하늘 그림(테마 버튼, 배경 .sky-scene)의 낮·밤: data-sky 와 (테마 버튼의) 해·달 바퀴 각도 --turn.
 // 처음엔 바로 그 자리, 그 뒤로는 바뀔 때마다 같은 방향으로 반 바퀴씩 더 돈다.
 function paintSky(e, night = isDark()) {
   let turn = Number(e.dataset.turn) || 0;
@@ -97,7 +97,6 @@ function paintSky(e, night = isDark()) {
 function skyScene(kind) {
   const s = el('div', { class: `scene sky-scene ${kind}`, 'aria-hidden': 'true' });
   s.innerHTML = '<div class="stars"></div><div class="shoot"></div>'
-    + '<div class="orbit"><div class="sun"></div><div class="moon"></div></div>'
     + '<div class="cloud c1"></div><div class="cloud c2"></div>'
     + '<svg class="hills" viewBox="0 0 1440 180" preserveAspectRatio="none">'
     + '<path class="back" d="M0 70C180 20 360 30 560 78S940 128 1110 70 1360 20 1440 40V180H0Z"/>'

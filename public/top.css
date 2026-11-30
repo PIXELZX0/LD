@@ -370,46 +370,14 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
 }
 
 /* ── 하늘 배경 (app.js skyScene) ──
-   낮엔 하늘색 하늘에 해·구름·초록 언덕, 밤엔 남색 하늘에 초승달·별·별똥별·어두운 언덕.
-   해와 달은 한 축(.orbit)에 마주 달려 있어, 테마가 낮↔밤으로 바뀌면 테마 버튼처럼 시계 방향으로 반 바퀴 돈다
-   (해는 오른쪽으로 지고 달이 왼쪽에서 떠오른다). data-sky·--turn 은 app.js paintSky.
-   하늘·언덕 색은 바로 바뀐다 — 화면 전체가 돌며 덮이는 전환은 아래 theme-sweep.
-   .land = 랜딩: 하늘이 화면 가득, 축은 화면 아래 가운데, 큰 해가 로고 옆.
-   .page = 나머지 페이지: 하늘이 위에서 바탕색으로 옅어지고, 작은 해·달이 오른쪽 위, 언덕은 낮게. */
-.scene {
-  position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
-  --ease-turn: cubic-bezier(.55, 0, .25, 1);
-}
-.scene.land {
-  --R: 64vh; --tilt: 18deg; --px: 50%; --py: 100%; --sun: clamp(110px, 20vmin, 190px); --moon: clamp(90px, 16vmin, 150px);
-  background: linear-gradient(#d5ebff, #eaf5ff 34%, #fff7ee 74%, #fff4ea);
-}
-@supports (height: 1svh) { .scene.land { --R: 64svh; } }
-@media (min-width: 900px) { .scene.land { --tilt: 26deg; } } /* 넓은 화면에선 로고 오른쪽 옆에 */
+   해·달 없이 하늘만: 낮엔 하늘색 하늘에 구름·초록 언덕, 밤엔 남색 하늘에 별·별똥별·어두운 언덕.
+   data-sky 는 app.js paintSky. 하늘·언덕 색은 바로 바뀐다 — 화면 전체가 돌며 덮이는 전환은 아래 theme-sweep.
+   .land = 랜딩: 하늘이 화면 가득. .page = 나머지 페이지: 하늘이 위에서 바탕색으로 옅어지고, 언덕은 낮게. */
+.scene { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.scene.land { background: linear-gradient(#d5ebff, #eaf5ff 34%, #fff7ee 74%, #fff4ea); }
 .scene.land[data-sky="night"] { background: linear-gradient(#060920, #11163a 46%, #241d42 82%, #2c2142); }
-.scene.page {
-  --R: calc(52vh + 60px); --tilt: 0deg; --px: calc(100% - clamp(64px, 12vw, 200px)); --py: calc(var(--R) + 150px); /* 반대편 해·달은 화면 아래로 숨는다 */
-  --sun: clamp(64px, 9vmin, 104px); --moon: clamp(54px, 8vmin, 90px);
-  background: linear-gradient(#d5ebff, #eaf5ff 22%, #fff8f1 48%, var(--bg) 72%);
-}
+.scene.page { background: linear-gradient(#d5ebff, #eaf5ff 22%, #fff8f1 48%, var(--bg) 72%); }
 .scene.page[data-sky="night"] { background: linear-gradient(#060920, #11163a 26%, #1d1835 50%, var(--bg) 78%); }
-.scene .orbit {
-  position: absolute; left: var(--px); top: var(--py); width: 0; height: 0;
-  transform: rotate(var(--turn, 0deg)); transition: transform 1.4s var(--ease-turn);
-}
-.scene .sun, .scene .moon { position: absolute; left: 0; top: 0; width: 1em; height: 1em; margin: -.5em; border-radius: 50%; }
-.scene .sun {
-  font-size: var(--sun);
-  transform: rotate(var(--tilt)) translateY(calc(var(--R) * -1)) rotate(calc(var(--tilt) * -1));
-  background: #ffc847; /* 납작한 해 — 단색 원, 둘레에 옅은 빛 고리 세 겹 */
-  box-shadow: 0 0 0 .1em rgb(255 214 110 / .45), 0 0 0 .24em rgb(255 240 190 / .5), 0 0 0 .42em rgb(255 250 228 / .35);
-}
-.scene .moon { /* 축 반대편에 거꾸로 달려 반 바퀴 돈 뒤 바로 선 초승달이 된다 */
-  font-size: var(--moon);
-  transform: rotate(calc(var(--tilt) + 180deg)) translateY(calc(var(--R) * -1)) rotate(calc(var(--tilt) * -1));
-  box-shadow: inset -.3em -.05em 0 0 #f7efd4;
-  filter: drop-shadow(0 0 .18em rgb(255 238 190 / .45));
-}
 .scene .stars, .scene .stars::after {
   position: absolute; inset: 0 0 22% 0; opacity: 0; transition: opacity .8s .3s;
   background-image: /* 칸 크기를 서로 어긋나게 해 격자로 보이지 않게 */
@@ -439,7 +407,7 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
 .scene.land .c1 { font-size: clamp(90px, 14vmin, 150px); left: 9%; top: 19%; }
 .scene.land .c2 { font-size: clamp(60px, 9vmin, 100px); right: 10%; top: 34%; opacity: .8; }
 .scene.page .c1 { font-size: clamp(64px, 8vmin, 100px); left: 4%; top: 104px; opacity: .8; }
-.scene.page .c2 { font-size: clamp(44px, 6vmin, 70px); right: calc(clamp(64px, 12vw, 200px) + 40px); top: 190px; opacity: .7; }
+.scene.page .c2 { font-size: clamp(44px, 6vmin, 70px); right: 8%; top: 190px; opacity: .7; }
 body:has(main.chat) .scene .cloud { display: none; } /* 채팅 머리글('← 내 상담')을 가리지 않게 */
 .scene .hills { position: absolute; left: 0; bottom: 0; width: 100%; height: clamp(90px, 17vh, 180px); display: block; }
 .scene.page .hills { height: clamp(44px, 8vh, 80px); opacity: .7; }
@@ -463,7 +431,7 @@ body:has(main.chat) .scene .cloud { display: none; } /* 채팅 머리글('← �
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .scene .orbit, .scene .stars { transition: none; }
+  .scene .stars { transition: none; }
 }
 
 /* ── 페이지 전환 ──
