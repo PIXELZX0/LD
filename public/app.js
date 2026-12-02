@@ -389,6 +389,10 @@ async function api(path, body) {
   return data;
 }
 
+// 로고 LD♡ (favicon·앱 아이콘과 같은 모양: Pretendard Black 의 L·D 윤곽 + 하트). 글자는 currentColor, 하트는 --rose
+const LOGO_MARK = '<svg class="mark" viewBox="98 -1606 3098 1606" aria-hidden="true"><path fill="currentColor" d="M98 -1448H478V-308H1068V0H98ZM1172 0V-1448H1718Q1940 -1448 2103 -1361Q2266 -1274 2354 -1111Q2442 -948 2442 -724Q2442 -500 2354 -337Q2267 -174 2104 -87Q1942 0 1722 0ZM1708 -324Q1825 -324 1902 -362Q1978 -399 2018 -486Q2058 -574 2058 -724Q2058 -874 2018 -962Q1977 -1050 1898 -1087Q1820 -1124 1698 -1124H1552V-324Z"/><path fill="none" stroke="var(--rose)" stroke-width="8" stroke-linejoin="round" transform="translate(2440 -1675) scale(12.5)" d="M32 52C14 40 8 31 8 22.5 8 15.6 13.4 10 20.2 10 25.2 10 29.6 13 32 17.4 34.4 13 38.8 10 43.8 10 50.6 10 56 15.6 56 22.5 56 31 50 40 32 52Z"/></svg>';
+function logoMark() { const t = document.createElement('template'); t.innerHTML = LOGO_MARK; return t.content.firstChild; } // 고정된 문자열만
+
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -803,7 +807,7 @@ function topbar(user) {
   }
   return el('header', { class: 'top' }, el('div', { class: 'top-in' },
     // 앱은 '내 상담'에서 열리므로(manifest start_url) 로고도 그리로
-    el('a', { class: 'logo', href: app && user ? '/my' : '/', 'aria-label': 'Love Design 처음으로' }, 'LD♡', el('small', {}, el('b', {}, 'L'), 'ove ', el('b', {}, 'D'), 'esign')),
+    el('a', { class: 'logo', href: app && user ? '/my' : '/', 'aria-label': 'Love Design 처음으로' }, logoMark(), el('small', {}, el('b', {}, 'L'), 'ove ', el('b', {}, 'D'), 'esign')),
     nav, themeButton(), user ? noteBell(user) : null, user ? meMenu(user) : null,
     user ? el('a', { class: 'cta', href: '/new' }, '새 상담') : el('a', { class: 'cta', href: '/signup' }, '회원가입')));
 }

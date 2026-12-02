@@ -48,7 +48,8 @@
   max-width: var(--max, 1200px); margin: 0 auto; padding: 12px var(--gutter, 16px); min-height: 64px;
 }
 .top a { color: inherit; }
-.logo { font-weight: 900; font-size: 1.35rem; letter-spacing: -.04em; text-decoration: none; white-space: nowrap; }
+.logo { display: inline-flex; align-items: baseline; font-size: 1.35rem; text-decoration: none; white-space: nowrap; }
+.logo .mark { display: block; height: 1.2rem; width: auto; aspect-ratio: 3098 / 1606; flex: none; }
 .logo small { font-weight: 600; font-size: .78rem; letter-spacing: .04em; margin-left: 6px; color: var(--muted); }
 .logo b { color: var(--rose); }
 .nav { display: flex; gap: 4px; align-items: center; font-size: .9rem; color: var(--muted); margin-left: auto; }
