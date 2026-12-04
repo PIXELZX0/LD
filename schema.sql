@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS counselor_applications (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
   intro TEXT NOT NULL,
+  answers TEXT NULL, -- 필수 면접 질문의 답: JSON [{ q: 질문 글, a: 답 }] (지원할 때의 질문 글 그대로)
   status ENUM('pending','interview','approved','rejected') NOT NULL DEFAULT 'pending', -- 서류 심사 → 면접 → 승인·거절
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   decided_at DATETIME NULL,
@@ -179,8 +180,9 @@ CREATE TABLE IF NOT EXISTS sanctions (
 ) DEFAULT CHARSET=utf8mb4;
 
 -- 상담사 면접: 지원서 1개에 면접 1개. 면접관(또는 관리자)이 일시를 잡으면 지원서가 'interview' 가 되고,
--- 그 시간에 면접실(/interview)에서 지원자와 1:1 채팅으로 면접을 본 뒤 면접관이 평가를 남긴다. 승인·거절은 관리자가 한다
--- 평가(score·verdict·comment)는 면접관·관리자만 보고 지원자에게는 보이지 않는다
+-- 그 시간에 면접실(/interview)에서 지원자와 맡은 면접관이 1:1 채팅으로 면접을 본다. 승인·거절은 관리자가 한다
+-- 평가는 interview_evaluations 에 면접관·관리자마다 따로 남긴다
+-- score·verdict·comment·evaluated_at 은 예전 한 사람 별점(1~5) 평가 — interview_evaluations 로 옮겼고 더 쓰지 않는다
 CREATE TABLE IF NOT EXISTS interviews (
   application_id INT PRIMARY KEY,
   interviewer_id INT NULL,
@@ -206,4 +208,43 @@ CREATE TABLE IF NOT EXISTS interview_messages (
   FOREIGN KEY (application_id) REFERENCES counselor_applications(id) ON DELETE CASCADE,
   FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
   INDEX (application_id, id)
+) DEFAULT CHARSET=utf8mb4;
+
+-- 면접 질문: 관리자가 더하고·고치고·지우고·순서를 바꾼다
+-- required(필수): 상담사 지원서에서 지원자가 모두 답해야 한다. 답은 질문 글과 함께 counselor_applications.answers 에 남겨서
+--   나중에 질문을 고치거나 지워도 이미 낸 지원서의 질문·답은 그대로다
+-- optional(선택): 면접관이 면접실에서 골라 바로 지원자에게 묻는다
+CREATE TABLE IF NOT EXISTS interview_questions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  kind ENUM('required','optional') NOT NULL,
+  body VARCHAR(300) NOT NULL,
+  sort INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (kind, sort)
+) DEFAULT CHARSET=utf8mb4;
+
+-- 면접 평가: 면접관·관리자가 저마다 100점 만점 점수·추천·의견을 남기고, 화면엔 평균 점수로 보인다
+-- 면접관·관리자만 보고 지원자에게는 보이지 않는다. 심사가 끝나기 전까지 자기 평가를 고칠 수 있다
+CREATE TABLE IF NOT EXISTS interview_evaluations (
+  application_id INT NOT NULL,
+  judge_id INT NOT NULL,
+  score TINYINT UNSIGNED NOT NULL, -- 0~100
+  verdict ENUM('pass','hold','fail') NOT NULL,
+  comment TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (application_id, judge_id),
+  FOREIGN KEY (application_id) REFERENCES counselor_applications(id) ON DELETE CASCADE,
+  FOREIGN KEY (judge_id) REFERENCES users(id) ON DELETE CASCADE
+) DEFAULT CHARSET=utf8mb4;
+
+-- 상담사 지원서 임시저장: 회원마다 1개. 쓰는 중에 저절로(또 '임시저장'을 누르면) 남기고, 지원서를 내면 지운다
+-- answers 는 JSON { 필수 질문 번호: 답 }
+CREATE TABLE IF NOT EXISTS application_drafts (
+  user_id INT PRIMARY KEY,
+  intro TEXT NULL,
+  answers TEXT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) DEFAULT CHARSET=utf8mb4;

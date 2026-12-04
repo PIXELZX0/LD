@@ -19,7 +19,7 @@
   <div class="page-head">
     <span class="eyebrow">INTERVIEW</span>
     <h1>상담사 면접</h1>
-    <p class="sub" id="sub">상담사 지원서를 읽고 면접 일정을 잡아요. 면접은 면접실에서 지원자와 1:1 채팅으로 보고, 끝나면 평가를 남겨 주세요. 승인·거절은 관리자가 평가를 보고 정해요.</p>
+    <p class="sub" id="sub">상담사 지원서를 읽고 면접 일정을 잡아요. 면접은 맡은 면접관이 면접실에서 지원자와 1:1 채팅으로 보고, 면접관·관리자 누구나 면접실을 보며 100점 만점으로 평가를 남겨요. 승인·거절은 관리자가 평균 점수와 평가를 보고 정해요.</p>
   </div>
   <label class="check" id="mineBox" hidden><input type="checkbox" id="mineOnly"> 내가 맡은 면접만 보기</label>
   <section>
@@ -52,13 +52,10 @@
   <form id="evalF">
     <div class="row"><h2 id="evalH">면접 평가</h2><button type="button" class="x" data-close aria-label="닫기">×</button></div>
     <p class="muted" id="evalWho"></p>
-    <fieldset class="stars"><legend>점수</legend>
-      <input type="radio" name="score" value="5" id="s5"><label for="s5" title="5점">★</label>
-      <input type="radio" name="score" value="4" id="s4"><label for="s4" title="4점">★</label>
-      <input type="radio" name="score" value="3" id="s3"><label for="s3" title="3점">★</label>
-      <input type="radio" name="score" value="2" id="s2"><label for="s2" title="2점">★</label>
-      <input type="radio" name="score" value="1" id="s1"><label for="s1" title="1점">★</label>
-    </fieldset>
+    <div class="eval-others" id="evalOthers"></div>
+    <div class="score-field" role="group" aria-labelledby="scoreH"><span id="scoreH">점수 <span class="muted">(100점 만점)</span></span>
+      <div class="score-in"><input type="range" name="scoreR" min="0" max="100" step="1" value="50" aria-label="점수 막대"><input type="number" name="score" min="0" max="100" step="1" inputmode="numeric" placeholder="0~100" aria-label="점수"><span>점</span></div>
+    </div>
     <fieldset class="verdict"><legend>추천</legend>
       <label class="check"><input type="radio" name="verdict" value="pass"> 합격 추천</label>
       <label class="check"><input type="radio" name="verdict" value="hold"> 보류</label>
@@ -67,7 +64,7 @@
     <label><span>면접 의견 <span class="muted">(관리자·면접관만 봐요)</span></span>
       <textarea name="comment" maxlength="2000" placeholder="공감·경청 태도&#10;상담 경험·지원 동기&#10;우려되는 점"></textarea></label>
     <p class="err" id="evalErr"></p>
-    <button class="btn primary">평가 저장</button>
+    <button class="btn primary">내 평가 저장</button>
   </form>
 </dialog>
 <script>
@@ -78,22 +75,26 @@ const localInput = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.get
 const mineOf = (a) => a.interview?.interviewer_id === me.id;
 const act = (fn) => async () => { try { await fn(); } catch (x) { alert(x.message); } load(); };
 
-function evalLine(iv) {
-  if (!iv?.evaluated_at) return null;
-  return el('div', { class: 'itv-eval' }, stars(iv.score), el('span', { class: 'tag ' + iv.verdict }, VERDICT[iv.verdict]),
-    iv.comment ? el('p', { class: 'pre' }, iv.comment) : null,
-    el('div', { class: 'muted' }, `${iv.interviewer_name || '면접관'} · ${fmt(iv.evaluated_at)}`));
+const myEval = (a) => (a.evaluations || []).find((e) => e.judge_id === me.id);
+// 평균 점수는 늘 보이고, 누가 몇 점을 줬는지는 펼쳐서 본다
+function evalLine(a) {
+  if (!a.eval_count) return a.status === 'interview' ? el('div', { class: 'itv-eval' }, el('span', { class: 'muted' }, '아직 평가가 없어요.')) : null;
+  return el('details', { class: 'itv-eval itv-evals' },
+    el('summary', {}, el('b', {}, `평균 ${a.score_avg}점`), el('span', { class: 'muted' }, ` / 100 · ${a.eval_count}명 평가`),
+      myEval(a) ? el('span', { class: 'tag' }, `내 점수 ${myEval(a).score}`) : null),
+    evalSummary(a, me.id, a.evaluations));
 }
 function card(a) {
   const iv = a.interview;
   const mine = mineOf(a), boss = me.role === 'admin';
   const open = a.status === 'pending' || a.status === 'interview';
-  const intro = el('details', { class: 'itv-intro' }, el('summary', {}, '지원서 보기'), el('p', { class: 'pre' }, a.intro));
+  const intro = el('details', { class: 'itv-intro' }, el('summary', {}, '지원서 보기'), appBody(a));
   const btns = [
-    iv && (mine || boss) ? el('a', { class: 'btn sm' + (a.status === 'interview' && mine ? ' primary' : ''), href: '/interview?id=' + a.id }, a.status === 'interview' ? '면접실 들어가기' : '면접 기록') : null,
+    iv ? el('a', { class: 'btn sm' + (a.status === 'interview' && mine ? ' primary' : ''), href: '/interview?id=' + a.id },
+      a.status !== 'interview' ? '면접 기록' : mine ? '면접실 들어가기' : '면접실 보기') : null,
     a.status === 'pending' ? el('button', { class: 'btn sm primary', onclick: () => openSched(a) }, boss ? '면접 잡기' : '내가 면접 보기') : null,
     a.status === 'interview' && (mine || boss) ? el('button', { class: 'btn sm', onclick: () => openSched(a) }, boss ? '일정·면접관 바꾸기' : '일정 바꾸기') : null,
-    a.status === 'interview' && (mine || boss) ? el('button', { class: 'btn sm', onclick: () => openEval(a) }, iv.evaluated_at ? '평가 고치기' : '평가 남기기') : null,
+    a.status === 'interview' ? el('button', { class: 'btn sm' + (myEval(a) ? '' : ' primary'), onclick: () => openEval(a) }, myEval(a) ? '내 평가 고치기' : '평가 남기기') : null,
     open && boss ? el('button', { class: 'btn sm', onclick: act(() => decide(a, 'approve')) }, '승인') : null,
     open && boss ? el('button', { class: 'btn sm', onclick: act(() => decide(a, 'reject')) }, '거절') : null,
   ].filter(Boolean);
@@ -102,12 +103,12 @@ function card(a) {
     el('div', { class: 'muted' }, `${fmt(a.created_at)} 지원` + (a.decided_at ? ` · ${fmt(a.decided_at)} ${APP_STATUS[a.status]}` : '')),
     iv ? el('div', { class: 'itv-when' }, el('b', {}, fmt(iv.scheduled_at)), ` · 면접관 ${iv.interviewer_name || '(없음)'}${mine ? ' (나)' : ''}`,
       iv.note ? el('div', { class: 'muted pre' }, iv.note) : null) : null,
-    evalLine(iv), intro,
+    evalLine(a), intro,
     btns.length ? el('div', { class: 'actions' }, btns) : null);
 }
 async function decide(a, d) {
   const verb = d === 'approve' ? '승인' : '거절';
-  const warn = d === 'approve' && a.status === 'interview' && !a.interview?.evaluated_at ? '\n아직 면접 평가가 없어요.' : '';
+  const warn = d === 'approve' && a.status === 'interview' && !a.eval_count ? '\n아직 면접 평가가 없어요.' : a.eval_count ? `\n평균 ${a.score_avg}점 (${a.eval_count}명 평가)` : '';
   if (!confirm(`${a.nickname}님의 지원을 ${verb}할까요?${warn}`)) return;
   await api(`/api/admin/applications/${a.id}/${d}`, {});
 }
@@ -160,27 +161,28 @@ schedF.onsubmit = async (e) => {
   btn.disabled = false;
 };
 
-// ── 면접 평가 ──
+// ── 면접 평가 ── 면접관·관리자 누구나 저마다 1개 (100점 만점), 다른 사람 평가와 평균도 함께 본다
+const setScore = bindScore(evalF);
 function openEval(a) {
   cur = a;
   evalF.reset(); evalErr.textContent = '';
   evalWho.textContent = `지원자 ${a.nickname} · ${fmt(a.interview.scheduled_at)} 면접`;
-  const iv = a.interview;
-  if (iv.evaluated_at) {
-    evalF.elements.score.value = String(iv.score);
-    evalF.elements.verdict.value = iv.verdict;
-    evalF.elements.comment.value = iv.comment || '';
+  const mine = myEval(a), others = (a.evaluations || []).filter((e) => e.judge_id !== me.id);
+  evalOthers.replaceChildren(...(a.eval_count ? [el('p', { class: 'eval-avg' }, el('b', {}, `평균 ${a.score_avg}점`), el('span', { class: 'muted' }, ` / 100 · ${a.eval_count}명 평가`)),
+    evalSummary(a, me.id, others)] : []));
+  setScore(mine?.score);
+  if (mine) {
+    evalF.elements.verdict.value = mine.verdict;
+    evalF.elements.comment.value = mine.comment || '';
   }
   evalDlg.showModal();
 }
 evalF.onsubmit = async (e) => {
   e.preventDefault();
-  const f = evalF.elements;
-  const score = Number(f.score.value);
-  if (!score) { evalErr.textContent = '점수를 골라주세요.'; return; }
-  if (!f.verdict.value) { evalErr.textContent = '추천을 골라주세요.'; return; }
+  const v = readEval(evalF);
+  if (v.error) { evalErr.textContent = v.error; return; }
   try {
-    await api(`/api/interviews/${cur.id}/evaluate`, { score, verdict: f.verdict.value, comment: f.comment.value });
+    await api(`/api/interviews/${cur.id}/evaluate`, v);
     evalDlg.close(); load();
   } catch (x) { evalErr.textContent = x.message; }
 };
@@ -191,7 +193,7 @@ mineOnly.onchange = draw;
 boot(['interviewer', 'admin']).then(({ user }) => {
   me = user;
   mineBox.hidden = false;
-  mineOnly.checked = me.role === 'interviewer';
+  mineOnly.checked = false; // 맡지 않은 면접도 보고 평가할 수 있으니 처음엔 모두
   load();
   // 새 지원서·면접 일정·평가 알림이 오면 목록을 다시 읽는다
   liveSocket().then((s) => s.on('notify', (item) => { if (item && /^(app_|itv_)/.test(item.kind)) load(); })).catch(() => {});

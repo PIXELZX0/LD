@@ -427,4 +427,66 @@ fieldset.verdict label.check { flex: none; }
 dialog.sheet textarea.short { min-height: 96px; }
 .apply-itv { margin-top: 8px; display: grid; gap: 4px; }
 .apply-itv .actions { margin-top: 6px; }
+.apply-qs { display: grid; gap: 16px; }
+.apply-qs textarea { min-height: 96px; }
+#apply { scroll-margin-top: 112px; } /* 단계를 넘길 때 상단바에 가리지 않게 */
+.apply-steps { display: flex; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.apply-steps li { flex: 1; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 999px; background: var(--tint); color: var(--muted); font-size: .88rem; font-weight: 600; }
+.apply-steps li span { width: 22px; height: 22px; border-radius: 50%; display: grid; place-content: center; background: var(--line); color: var(--muted); font-size: .78rem; flex: none; }
+.apply-steps li[aria-current] { color: var(--ink); background: var(--rose-soft); }
+.apply-steps li[aria-current] span { background: var(--rose); color: #fff; }
+.step { display: grid; gap: 12px; }
+.step[hidden] { display: none; }
+.step .err:empty { display: none; }
+.step-act { margin-top: 4px; justify-content: flex-end; }
+.step.enter { animation: step-in .28s ease-out; }
+@keyframes step-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .step.enter { animation: none; } }
+.app-body { display: grid; gap: 12px; }
+.app-body p { margin: 0; }
+.app-qa { display: grid; gap: 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.app-qa b { font-size: .9rem; }
+.itv-qs { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.itv-qs li { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 12px; background: var(--tint); }
+.itv-qs li.asked { opacity: .6; }
+.itv-qs li span { flex: 1; }
+.q-list { display: grid; gap: 8px; margin-bottom: 12px; }
+.q-row { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.q-row > .q-n { color: var(--muted); font-size: .85rem; min-width: 1.6em; }
+.q-row > .q-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.q-row > input { flex: 1; min-width: 0; }
+.q-row .actions { flex: none; margin: 0; flex-wrap: nowrap; }
+.q-add { display: flex; gap: 8px; align-items: center; }
+.q-add > .btn { width: auto; flex: none; }
+.q-add input { flex: 1; min-width: 0; }
+@media (max-width: 560px) { .q-row { flex-wrap: wrap; } .q-row .actions { width: 100%; justify-content: flex-end; } }
 .itv-head { display: contents; } /* 안내 줄도 메시지 목록의 한 줄처럼 가운데에 */
+
+/* 면접 평가: 100점 만점 · 여러 명 · 평균 */
+.eval-avg b { font-size: 1.05rem; }
+.itv-evals { display: block; }
+.itv-evals summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.itv-evals[open] summary { margin-bottom: 10px; }
+.itv-evals .itv-eval { margin: 0; padding: 0; background: none; }
+.eval-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; flex-basis: 100%; }
+.eval-list li { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+.eval-list li:first-child { padding-top: 0; border-top: 0; }
+.eval-list p { margin: 0; font-size: .92rem; }
+.eval-list .muted { font-size: .8rem; }
+.eval-head .tag { flex: none; }
+.score-field { display: grid; gap: 6px; font-size: .88rem; font-weight: 600; }
+.score-in { display: flex; align-items: center; gap: 12px; }
+.score-in input[type=range] { flex: 1; min-width: 0; padding: 0; border: 0; box-shadow: none; background: none; accent-color: var(--rose); min-height: 0; }
+.score-in input[type=range].unset { opacity: .35; }
+.score-in input[type=number] { width: 88px; flex: none; text-align: right; font-size: 1.05rem; font-weight: 700; }
+.score-in span { font-weight: 600; }
+.eval-others { margin: 0 0 4px; display: grid; gap: 8px; }
+.eval-others p { margin: 0; }
+.eval-edit { display: grid; gap: 16px; }
+.eval-edit[hidden] { display: none; }
+.eval-others .itv-eval { margin-top: 0; }
+.draft-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: -4px; }
+.draft-st { font-size: .82rem; }
+.eval-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.itv-eval summary .muted, .itv-eval .eval-head .muted { flex-basis: auto; margin: 0; }
+.eval-head .muted { margin-left: auto !important; }

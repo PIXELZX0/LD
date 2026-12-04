@@ -408,6 +408,39 @@ const ROLE = { user: '일반', counselor: '상담사', interviewer: '면접관',
 // 상담사 지원서 상태 (면접관·관리자·지원자 화면 공통)
 const APP_STATUS = { pending: '서류 심사중', interview: '면접', approved: '승인됨', rejected: '거절됨' };
 const VERDICT = { pass: '합격 추천', hold: '보류', fail: '불합격 추천' };
+// 면접 평가: 면접관·관리자가 저마다 100점 만점으로 매기고, 평균 점수로 보여준다
+const avgText = (a) => (a.eval_count ? `평균 ${a.score_avg}점` : '평가 전');
+// list 를 주면 그 평가들만 (평균 줄 없이) 보여준다
+function evalSummary(a, meId, list) {
+  const head = !list;
+  list ||= a.evaluations || [];
+  if (!list.length) return null;
+  return el('div', { class: 'itv-eval' },
+    head ? el('div', { class: 'eval-avg' }, el('b', {}, `평균 ${a.score_avg}점`), el('span', { class: 'muted' }, ` / 100 · ${list.length}명 평가`)) : null,
+    el('ul', { class: 'eval-list' }, list.map((e) => el('li', {},
+      el('div', { class: 'eval-head' }, el('b', {}, `${e.score}점`), el('span', { class: 'tag ' + e.verdict }, VERDICT[e.verdict]),
+        el('span', { class: 'muted' }, `${e.judge_name} · ${ROLE[e.judge_role] || ''}${e.judge_id === meId ? ' (나)' : ''}`)),
+      e.comment ? el('p', { class: 'pre' }, e.comment) : null,
+      el('div', { class: 'muted' }, fmt(e.updated_at))))));
+}
+// 평가 창의 점수 칸: 막대와 숫자 칸을 맞춰 움직인다 (숫자를 넣기 전엔 막대를 흐리게)
+function bindScore(form) {
+  const n = form.elements.score, r = form.elements.scoreR;
+  const sync = () => { r.classList.toggle('unset', n.value === ''); if (n.value !== '') r.value = Math.max(0, Math.min(100, Number(n.value))); };
+  r.oninput = () => { n.value = r.value; sync(); };
+  n.oninput = sync;
+  return (v) => { n.value = v ?? ''; r.value = v ?? 50; sync(); };
+}
+// 평가 창 값 → 서버로 보낼 값 (검사 실패면 오류 글)
+function readEval(form) {
+  const f = form.elements, raw = f.score.value.trim(), score = Number(raw);
+  if (raw === '' || !Number.isInteger(score) || score < 0 || score > 100) return { error: '점수를 0~100점 사이 정수로 매겨주세요.' };
+  if (!f.verdict.value) return { error: '추천을 골라주세요.' };
+  return { score, verdict: f.verdict.value, comment: f.comment.value };
+}
+// 지원서: 자기소개와 필수 면접 질문의 답 (면접관·관리자 화면 공통)
+const appBody = (a) => el('div', { class: 'app-body' }, el('p', { class: 'pre' }, a.intro),
+  (a.answers || []).map((x, i) => el('div', { class: 'app-qa' }, el('b', {}, `${i + 1}. ${x.q}`), el('p', { class: 'pre' }, x.a))));
 const statusTag = (s) => el('span', { class: 'tag ' + s }, STATUS[s]);
 const appTag = (s) => el('span', { class: 'tag ' + ({ pending: 'waiting', interview: 'active' }[s] || s) }, APP_STATUS[s]);
 // 별점 표시 (읽기 전용)

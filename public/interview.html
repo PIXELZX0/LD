@@ -20,6 +20,7 @@
     <div><a class="back" id="back" href="/my">← 내 상담</a><div class="t"><b>상담사 면접</b> <span id="st"></span></div><div class="muted" id="info"></div></div>
     <div class="head-act">
       <button class="btn sm" id="introBtn" hidden>지원서</button>
+      <button class="btn sm" id="askBtn" hidden>질문 고르기</button>
       <button class="btn sm" id="evalBtn" hidden>평가 남기기</button>
     </div>
   </div>
@@ -30,20 +31,25 @@
   <form method="dialog">
     <div class="row"><h2 id="introH">지원서</h2><button type="button" class="x" data-close aria-label="닫기">×</button></div>
     <p class="muted" id="introMeta"></p>
-    <p class="pre" id="introBody"></p>
+    <div id="introBody"></div>
+  </form>
+</dialog>
+<dialog class="sheet" id="askDlg" aria-labelledby="askH">
+  <form method="dialog">
+    <div class="row"><h2 id="askH">선택 질문</h2><button type="button" class="x" data-close aria-label="닫기">×</button></div>
+    <p class="muted">누르면 바로 지원자에게 보내요. 이미 물어본 질문은 흐리게 보여요. 질문 목록은 관리자가 관리해요.</p>
+    <ul class="itv-qs" id="askList"></ul>
   </form>
 </dialog>
 <dialog class="sheet" id="evalDlg" aria-labelledby="evalH">
   <form id="evalF">
     <div class="row"><h2 id="evalH">면접 평가</h2><button type="button" class="x" data-close aria-label="닫기">×</button></div>
-    <p class="muted">관리자와 면접관만 볼 수 있어요. 지원자에게는 보이지 않아요.</p>
-    <fieldset class="stars"><legend>점수</legend>
-      <input type="radio" name="score" value="5" id="s5"><label for="s5" title="5점">★</label>
-      <input type="radio" name="score" value="4" id="s4"><label for="s4" title="4점">★</label>
-      <input type="radio" name="score" value="3" id="s3"><label for="s3" title="3점">★</label>
-      <input type="radio" name="score" value="2" id="s2"><label for="s2" title="2점">★</label>
-      <input type="radio" name="score" value="1" id="s1"><label for="s1" title="1점">★</label>
-    </fieldset>
+    <p class="muted">면접관·관리자가 저마다 평가하고 평균 점수로 보여요. 지원자에게는 보이지 않아요.</p>
+    <div class="eval-others" id="evalOthers"></div>
+    <div class="eval-edit" id="evalEdit">
+    <div class="score-field" role="group" aria-labelledby="scoreH"><span id="scoreH">점수 <span class="muted">(100점 만점)</span></span>
+      <div class="score-in"><input type="range" name="scoreR" min="0" max="100" step="1" value="50" aria-label="점수 막대"><input type="number" name="score" min="0" max="100" step="1" inputmode="numeric" placeholder="0~100" aria-label="점수"><span>점</span></div>
+    </div>
     <fieldset class="verdict"><legend>추천</legend>
       <label class="check"><input type="radio" name="verdict" value="pass"> 합격 추천</label>
       <label class="check"><input type="radio" name="verdict" value="hold"> 보류</label>
@@ -51,16 +57,20 @@
     </fieldset>
     <label>면접 의견 <textarea name="comment" maxlength="2000" placeholder="공감·경청 태도&#10;상담 경험·지원 동기&#10;우려되는 점"></textarea></label>
     <p class="err" id="evalErr"></p>
-    <button class="btn primary">평가 저장</button>
+    <button class="btn primary">내 평가 저장</button>
+    </div>
   </form>
 </dialog>
 <script>
 const id = Number(new URLSearchParams(location.search).get('id'));
-let me, a, seen = new Set();
+let me, a, sock, optQs = [], seen = new Set(), sent = [];
 const iv = () => a.interview;
+const myEval = () => (a.evaluations || []).find((e) => e.judge_id === me.id);
+const setScore = bindScore(evalF);
 function add(m) {
   if (seen.has(m.id)) return; // 다시 읽어 올 때 겹치지 않게
   seen.add(m.id);
+  if (m.sender_id === me.id) sent.push(m.body);
   msgs.append(el('div', { class: 'msg' + (m.sender_id === me.id ? ' me' : '') },
     el('div', { class: 'who' }, m.sender_id === me.id ? null : avatar(m, 22),
       el('span', {}, m.nickname + (m.sender_id === a.user_id ? ' · 지원자' : ' · 면접관') + ' · ' + fmt(m.created_at).slice(11))),
@@ -69,22 +79,27 @@ function add(m) {
 }
 function render() {
   st.replaceChildren(appTag(a.status));
-  info.textContent = `지원자 ${a.nickname} · 면접관 ${iv().interviewer_name || '(없음)'} · ${fmt(iv().scheduled_at)}`;
   const isApplicant = me.id === a.user_id;
   const isInterviewer = me.id === iv().interviewer_id;
+  const judge = !isApplicant && (me.role === 'interviewer' || me.role === 'admin');
   const open = a.status === 'interview';
+  info.textContent = `지원자 ${a.nickname} · 면접관 ${iv().interviewer_name || '(없음)'} · ${fmt(iv().scheduled_at)}`
+    + (judge && a.eval_count ? ` · 평균 ${a.score_avg}점 (${a.eval_count}명)` : '');
   introBtn.hidden = isApplicant;
-  evalBtn.hidden = !(open && (isInterviewer || me.role === 'admin'));
-  evalBtn.textContent = iv().evaluated_at ? `평가 ${'★'.repeat(iv().score)}` : '평가 남기기';
-  evalBtn.classList.toggle('primary', !iv().evaluated_at);
+  // 면접관·관리자 누구나 평가를 남긴다. 심사가 끝난 뒤엔 평가를 보기만
+  const mine = myEval();
+  evalBtn.hidden = !(judge && (open || a.eval_count));
+  evalBtn.textContent = !open ? `평가 · ${avgText(a)}` : mine ? `내 평가 ${mine.score}점` : '평가 남기기';
+  evalBtn.classList.toggle('primary', open && !mine);
   const canSend = open && (isApplicant || isInterviewer);
+  askBtn.hidden = !(canSend && isInterviewer && optQs.length);
   f.hidden = !canSend;
   t.disabled = f.querySelector('button').disabled = !canSend;
   if (matchMedia('(pointer: coarse)').matches) t.placeholder = '메시지를 입력하세요';
   head.replaceChildren(...[
     iv().note ? el('div', { class: 'notice pre' }, '안내 · ' + iv().note) : null,
     open && isApplicant ? el('div', { class: 'notice' }, '약속한 시간에 면접관이 들어오면 여기서 채팅으로 면접을 봐요.') : null,
-    open && !isApplicant && !isInterviewer ? el('div', { class: 'notice' }, '관리자는 면접을 볼 수만 있어요.') : null,
+    open && judge && !isInterviewer ? el('div', { class: 'notice' }, '채팅은 지원자와 맡은 면접관만 해요. 보면서 평가를 남길 수 있어요.') : null,
     !open ? el('div', { class: 'notice' }, `심사가 끝난 면접이에요 (${APP_STATUS[a.status]}).`) : null,
   ].filter(Boolean));
 }
@@ -92,6 +107,7 @@ const head = el('div', { class: 'itv-head' });
 async function fetchRoom() {
   const data = await api('/api/interviews/' + id);
   a = data.application;
+  optQs = data.questions || [];
   render();
   data.messages.forEach(add);
 }
@@ -101,7 +117,7 @@ boot(true).then(async ({ user }) => {
   catch (x) { document.querySelector('main').replaceChildren(el('p', { class: 'wrap' }, x.message)); return; }
   msgs.prepend(head);
   if (me.id !== a.user_id) { back.href = '/interviews'; back.textContent = '← 면접'; }
-  const s = await liveSocket();
+  const s = sock = await liveSocket();
   const join = () => s.emit('ijoin', id);
   s.on('connect', join); if (s.connected) join();
   s.on('imsg', (m) => { if (m.application_id === id) add(m); });
@@ -120,26 +136,46 @@ boot(true).then(async ({ user }) => {
 
 introBtn.onclick = () => {
   introMeta.textContent = `${a.nickname}${a.email ? ' · ' + a.email : ''} · ${fmt(a.created_at)} 지원`;
-  introBody.textContent = a.intro;
+  introBody.replaceChildren(appBody(a));
   introDlg.showModal();
 };
+// 선택 질문: 관리자가 만들어 둔 질문 중 하나를 골라 바로 보낸다
+function drawAsk() {
+  askList.replaceChildren(...optQs.map((x) => {
+    const asked = sent.includes(x.body);
+    return el('li', { class: asked ? 'asked' : '' }, el('span', {}, x.body),
+      el('button', { type: 'button', class: 'btn sm' + (asked ? '' : ' primary'), onclick: (e) => {
+        if (!sock) return;
+        e.currentTarget.disabled = true;
+        sock.emit('isend', { id, body: x.body }, (r) => {
+          if (r && r.error) { alert(r.error); drawAsk(); return; }
+          askDlg.close();
+        });
+      } }, asked ? '다시 묻기' : '묻기'));
+  }));
+}
+askBtn.onclick = () => { drawAsk(); askDlg.showModal(); };
 evalBtn.onclick = () => {
   evalF.reset(); evalErr.textContent = '';
-  if (iv().evaluated_at) {
-    evalF.elements.score.value = String(iv().score);
-    evalF.elements.verdict.value = iv().verdict;
-    evalF.elements.comment.value = iv().comment || '';
+  const mine = myEval(), open = a.status === 'interview';
+  // 다른 사람들의 평가와 평균 (내 평가는 아래 칸에서 고친다)
+  const others = (a.evaluations || []).filter((e) => !open || e.judge_id !== me.id);
+  evalOthers.replaceChildren(...(a.eval_count ? [el('p', { class: 'eval-avg' }, el('b', {}, avgText(a)), el('span', { class: 'muted' }, ` / 100 · ${a.eval_count}명 평가`)),
+    evalSummary(a, me.id, others)] : [el('p', { class: 'muted' }, '아직 평가가 없어요. 처음으로 남겨 주세요.')]));
+  evalEdit.hidden = !open;
+  setScore(mine?.score);
+  if (mine) {
+    evalF.elements.verdict.value = mine.verdict;
+    evalF.elements.comment.value = mine.comment || '';
   }
   evalDlg.showModal();
 };
 evalF.onsubmit = async (e) => {
   e.preventDefault();
-  const fe = evalF.elements, score = Number(fe.score.value);
-  if (!score) { evalErr.textContent = '점수를 골라주세요.'; return; }
-  if (!fe.verdict.value) { evalErr.textContent = '추천을 골라주세요.'; return; }
+  const v = readEval(evalF);
+  if (v.error) { evalErr.textContent = v.error; return; }
   try {
-    const { evaluation } = await api(`/api/interviews/${id}/evaluate`, { score, verdict: fe.verdict.value, comment: fe.comment.value });
-    Object.assign(a.interview, evaluation);
+    Object.assign(a, await api(`/api/interviews/${id}/evaluate`, v));
     evalDlg.close(); render();
   } catch (x) { evalErr.textContent = x.message; }
 };

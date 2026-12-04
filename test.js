@@ -49,6 +49,11 @@ function client() {
   return call;
 }
 const rnd = () => Math.random().toString(36).slice(2, 8);
+// 상담사 지원: 지금 있는 필수 면접 질문에 모두 답해서 낸다
+const applyAs = async (call, intro = '열 글자 넘는 자기소개입니다') => {
+  const qs = (await call('/api/apply/questions')).body;
+  return call('/api/apply', { intro, answers: Object.fromEntries(qs.map((x) => [x.id, x.body + '에 대한 답'])) });
+};
 
 // ── 소프트웨어 패스키 (ES256, attestation none) ──
 const crypto = require('node:crypto');
@@ -129,7 +134,7 @@ test('전체 흐름', async () => {
   assert.equal((await coun('/api/signup', { ...form, code: '000000' })).body.error, '인증번호가 맞지 않아요.');
   assert.equal((await client()('/api/email/code', { email: process.env.ADMIN_EMAIL })).status, 200);
   assert.equal((await coun('/api/consultations/waiting')).status, 403);
-  assert.equal((await coun('/api/apply', { intro: '열 글자 넘는 자기소개입니다' })).status, 200);
+  assert.equal((await applyAs(coun)).status, 200);
   const adm = client();
   assert.equal((await adm('/api/login', { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD })).status, 200);
   const apps = (await adm('/api/admin/applications')).body;
@@ -338,7 +343,7 @@ test('상담 기록·후기', async () => {
     const call = client(), email = rnd() + '@t.io';
     await call('/api/email/code', { email });
     assert.equal((await call('/api/signup', { email, password: 'password1', nickname, code: lastCode(email), agree: true })).status, 200);
-    await call('/api/apply', { intro: '열 글자 넘는 자기소개입니다' });
+    await applyAs(call);
     const app = (await adm('/api/admin/applications')).body.find((x) => x.email === email);
     assert.equal((await adm(`/api/admin/applications/${app.id}/approve`, {})).status, 200);
     return call;
@@ -694,7 +699,7 @@ test('익명 상담', async () => {
     return call;
   };
   const co = await signup('가림상담');
-  await co('/api/apply', { intro: '열 글자 넘는 자기소개입니다' });
+  await applyAs(co);
   const app = (await adm('/api/admin/applications')).body.find((x) => x.nickname === '가림상담' && x.status === 'pending');
   await adm(`/api/admin/applications/${app.id}/approve`, {});
   const nick = '숨은회원' + rnd();
@@ -791,7 +796,7 @@ test('알림', async () => {
   // 지원 → 관리자에게, 승인 → 지원자에게
   const coNick = '알림상담' + rnd();
   const co = await signup(coNick);
-  await co('/api/apply', { intro: '열 글자 넘는 자기소개입니다' });
+  await applyAs(co);
   const an = (await notes(adm)).items.find((x) => x.kind === 'app_new' && x.text.includes(coNick));
   assert.ok(an && !an.read); assert.equal(an.link, '/interviews');
   const app = (await adm('/api/admin/applications')).body.find((x) => x.nickname === coNick && x.status === 'pending');
@@ -863,7 +868,7 @@ test('알림', async () => {
   // 반려
   const rejNick = '알림반려' + rnd();
   const other = await signup(rejNick);
-  await other('/api/apply', { intro: '열 글자 넘는 자기소개입니다' });
+  await applyAs(other);
   const app2 = (await adm('/api/admin/applications')).body.find((x) => x.nickname === rejNick && x.status === 'pending');
   await adm(`/api/admin/applications/${app2.id}/reject`, {});
   assert.equal((await find(other, 'app_rejected')).link, '/my');
@@ -962,7 +967,7 @@ test('상담사 면접', async () => {
 
   // 지원 → 면접관에게도 알림, 심사 중에는 다시 지원할 수 없다
   const apNick = '지원자' + rnd(), ap = await signup(apNick);
-  assert.equal((await ap('/api/apply', { intro: '열 글자 넘는 자기소개입니다' })).status, 200);
+  assert.equal((await applyAs(ap)).status, 200);
   const an = (await notes(iv)).find((x) => x.kind === 'app_new' && x.text.includes(apNick));
   assert.ok(an); assert.equal(an.link, '/interviews');
   const list = await iv('/api/interviews');
@@ -992,30 +997,29 @@ test('상담사 면접', async () => {
   const [mine] = (await ap('/api/apply')).body;
   assert.equal(mine.status, 'interview'); assert.equal(mine.interviewer_name, ivNick); assert.equal(mine.note, '채팅으로 30분');
   assert.equal(new Date(mine.scheduled_at).getTime(), Math.floor(new Date(at).getTime() / 1000) * 1000);
-  assert.equal((await ap('/api/apply', { intro: '열 글자 넘는 자기소개입니다' })).status, 409);
+  assert.equal((await applyAs(ap)).status, 409);
 
-  // 면접실: 지원자·맡은 면접관·관리자만. 다른 면접관은 못 본다
+  // 면접실: 지원자와 면접관·관리자 모두 볼 수 있다 (맡지 않은 면접관도 보면서 평가한다)
   assert.equal((await ap(`/api/interviews/${aid}`)).status, 200);
   assert.equal((await iv(`/api/interviews/${aid}`)).status, 200);
   assert.equal((await adm(`/api/interviews/${aid}`)).status, 200);
-  assert.equal((await iv2(`/api/interviews/${aid}`)).status, 403);
+  assert.equal((await iv2(`/api/interviews/${aid}`)).status, 200);
+  assert.equal((await client()(`/api/interviews/${aid}`)).status, 401);
   // 서로 프로필 사진도 볼 수 있는 사이가 된다
   await pool.query("INSERT INTO avatars (user_id, mime, data) VALUES (?, 'image/png', ?) ON DUPLICATE KEY UPDATE data = VALUES(data)", [iv.id, Buffer.from('x')]);
   assert.equal((await ap(`/api/users/${iv.id}/avatar`)).status, 200);
   assert.equal((await iv2(`/api/users/${ap.id}/avatar`)).status, 404);
 
-  // 실시간 면접 채팅: 지원자·면접관만 말하고, 관리자는 보기만
+  // 실시간 면접 채팅: 지원자·맡은 면접관만 말하고, 다른 면접관·관리자는 보기만
   const sock = (call) => new Promise((resolve) => {
     const s = ioc(base, { extraHeaders: { cookie: call.cookie() }, transports: ['websocket'] });
     s.on('connect', () => resolve(s));
   });
   const [sa, si, sd, s2] = await Promise.all([ap, iv, adm, iv2].map(sock));
   const join = (s) => new Promise((r) => s.emit('ijoin', aid, r));
-  assert.ok((await join(sa)).ok && (await join(si)).ok && (await join(sd)).ok);
-  assert.equal((await join(s2)).ok, false);
+  assert.ok((await join(sa)).ok && (await join(si)).ok && (await join(sd)).ok && (await join(s2)).ok);
   const got = new Promise((r) => sa.on('imsg', r));
-  const leak = [];
-  s2.on('imsg', (m) => leak.push(m));
+  const watched = new Promise((r) => s2.on('imsg', r));
   assert.ok((await new Promise((r) => si.emit('isend', { id: aid, body: '면접 시작할게요' }, r))).ok);
   const m = await got;
   assert.equal(m.body, '면접 시작할게요'); assert.equal(m.sender_id, iv.id); assert.equal(m.application_id, aid);
@@ -1024,35 +1028,49 @@ test('상담사 면접', async () => {
   assert.ok((await new Promise((r) => s2.emit('isend', { id: aid, body: '침입' }, r))).error);
   const room = (await ap(`/api/interviews/${aid}`)).body;
   assert.deepEqual(room.messages.map((x) => x.body), ['면접 시작할게요', '네 안녕하세요']);
-  assert.equal(leak.length, 0);
+  assert.equal((await watched).body, '면접 시작할게요', '맡지 않은 면접관도 실시간으로 본다');
 
-  // 평가: 맡은 면접관만, 지원자에게는 보이지 않는다. 처음 남기면 관리자에게 알림
-  assert.equal((await iv2(`/api/interviews/${aid}/evaluate`, { score: 5, verdict: 'pass' })).status, 403);
-  assert.equal((await ap(`/api/interviews/${aid}/evaluate`, { score: 5, verdict: 'pass' })).status, 403);
-  assert.equal((await iv(`/api/interviews/${aid}/evaluate`, { score: 9, verdict: 'pass' })).status, 400);
-  assert.equal((await iv(`/api/interviews/${aid}/evaluate`, { score: 4, verdict: 'maybe' })).status, 400);
-  const ev = await iv(`/api/interviews/${aid}/evaluate`, { score: 4, verdict: 'pass', comment: '경청을 잘함' });
-  assert.equal(ev.status, 200); assert.equal(ev.body.evaluation.score, 4);
+  // 평가: 면접관·관리자 누구나 저마다 100점 만점으로 매기고 평균으로 본다. 지원자에게는 보이지 않는다
+  assert.equal((await ap(`/api/interviews/${aid}/evaluate`, { score: 50, verdict: 'pass' })).status, 403);
+  for (const score of [101, -1, 50.5, '', null, '팔십'])
+    assert.equal((await iv(`/api/interviews/${aid}/evaluate`, { score, verdict: 'pass' })).status, 400, String(score));
+  assert.equal((await iv(`/api/interviews/${aid}/evaluate`, { score: 80, verdict: 'maybe' })).status, 400);
+  const ev = await iv(`/api/interviews/${aid}/evaluate`, { score: 80, verdict: 'pass', comment: '경청을 잘함' });
+  assert.equal(ev.status, 200); assert.equal(ev.body.score_avg, 80); assert.equal(ev.body.eval_count, 1);
+  assert.equal(ev.body.evaluations[0].judge_id, iv.id); assert.equal(ev.body.evaluations[0].judge_name, ivNick);
+  // 처음 남기면 관리자에게 알림
   assert.ok((await notes(adm)).find((x) => x.kind === 'itv_eval' && x.text.includes(ivNick)));
-  assert.equal((await iv(`/api/interviews/${aid}`)).body.application.interview.comment, '경청을 잘함');
-  const seen = (await ap(`/api/interviews/${aid}`)).body.application.interview;
-  assert.equal(seen.score, undefined); assert.equal(seen.verdict, undefined); assert.equal(seen.comment, undefined);
+  // 맡지 않은 면접관과 관리자도 평가한다 → 평균 (80 + 65 + 0) / 3
+  assert.equal((await iv2(`/api/interviews/${aid}/evaluate`, { score: 65, verdict: 'hold', comment: '조금 더 보고 싶음' })).status, 200);
+  const ev3 = await adm(`/api/interviews/${aid}/evaluate`, { score: 0, verdict: 'fail' });
+  assert.equal(ev3.body.eval_count, 3); assert.equal(ev3.body.score_avg, 48.3);
+  // 자기 평가를 고치면 그 1개만 바뀌고, 알림은 다시 가지 않는다 → (100 + 65 + 0) / 3
+  const evNotes = async () => (await notes(adm)).filter((x) => x.kind === 'itv_eval').length;
+  const n0 = await evNotes();
+  const ev4 = await iv(`/api/interviews/${aid}/evaluate`, { score: 100, verdict: 'pass', comment: '경청을 정말 잘함' });
+  assert.equal(ev4.body.eval_count, 3); assert.equal(ev4.body.score_avg, 55);
+  assert.equal(await evNotes(), n0);
+  const judgeView = (await iv2(`/api/interviews/${aid}`)).body.application;
+  assert.equal(judgeView.score_avg, 55);
+  const byJudge = (list) => list.map((e) => [e.judge_id, e.score, e.verdict]).sort((x, y) => x[0] - y[0]);
+  assert.deepEqual(byJudge(judgeView.evaluations), byJudge([{ judge_id: iv.id, score: 100, verdict: 'pass' },
+    { judge_id: iv2.id, score: 65, verdict: 'hold' }, { judge_id: admId, score: 0, verdict: 'fail' }]));
+  const listRow = (await iv('/api/interviews')).body.rows.find((x) => x.id === aid);
+  assert.equal(listRow.score_avg, 55); assert.equal(listRow.eval_count, 3);
+  const seen = (await ap(`/api/interviews/${aid}`)).body.application;
+  assert.equal(seen.evaluations, undefined); assert.equal(seen.score_avg, undefined); assert.equal(seen.eval_count, undefined);
   assert.equal(JSON.stringify((await ap('/api/apply')).body).includes('경청'), false);
   const adRow = (await adm('/api/admin/applications')).body.find((x) => x.id === aid);
-  assert.equal(adRow.status, 'interview'); assert.equal(adRow.verdict, 'pass'); assert.equal(adRow.interviewer_name, ivNick);
+  assert.equal(adRow.status, 'interview'); assert.equal(adRow.score_avg, 55); assert.equal(adRow.eval_count, 3); assert.equal(adRow.interviewer_name, ivNick);
 
-  // 관리자는 면접관을 바꿀 수 있다 → 새 면접관에게 알림, 앞 면접관은 면접실에서 나간다
+  // 관리자는 면접관을 바꿀 수 있다 → 새 면접관에게 알림, 앞 면접관은 더 말할 수 없다 (보기·평가는 다른 면접관처럼)
   assert.equal((await adm(`/api/interviews/${aid}/schedule`, { at: soon(48), interviewer: ap.id })).status, 400, '지원자는 면접관이 될 수 없다');
   assert.equal((await adm(`/api/interviews/${aid}/schedule`, { at: soon(48), interviewer: iv2.id })).status, 200);
   assert.ok((await notes(iv2)).find((x) => x.kind === 'itv_assigned' && x.text.includes(apNick)));
-  assert.equal((await iv(`/api/interviews/${aid}`)).status, 403);
-  assert.equal((await iv(`/api/interviews/${aid}/evaluate`, { score: 1, verdict: 'fail' })).status, 403);
-  const leak2 = [];
-  si.on('imsg', (x) => leak2.push(x));
-  assert.ok((await join(s2)).ok);
+  assert.equal((await iv(`/api/interviews/${aid}`)).status, 200);
+  assert.equal((await iv(`/api/interviews/${aid}/evaluate`, { score: 90, verdict: 'pass' })).status, 200);
   assert.ok((await new Promise((r) => s2.emit('isend', { id: aid, body: '면접관이 바뀌었어요' }, r))).ok);
   assert.ok((await new Promise((r) => si.emit('isend', { id: aid, body: '앞 면접관' }, r))).error);
-  assert.equal(leak2.length, 0);
 
   // 관리자가 승인 → 상담사, 면접실은 닫힌다 (기록은 남는다)
   assert.equal((await iv(`/api/admin/applications/${aid}/approve`, {})).status, 403, '승인은 관리자만');
@@ -1065,10 +1083,121 @@ test('상담사 면접', async () => {
 
   // 서류만 보고 바로 거절할 수도 있다
   const ap2 = await signup('지원자2' + rnd());
-  await ap2('/api/apply', { intro: '열 글자 넘는 자기소개입니다' });
+  await applyAs(ap2);
   const a2 = (await adm('/api/admin/applications')).body.find((x) => x.user_id === ap2.id);
   assert.equal((await adm(`/api/admin/applications/${a2.id}/reject`, {})).status, 200);
   assert.equal((await adm(`/api/admin/applications/${a2.id}/approve`, {})).status, 404);
   for (const s of [sa, si, sd, s2]) s.close();
   for (const p of ['/interviews', '/interview']) assert.equal((await fetch(base + p)).status, 200, p);
+});
+
+test('면접 질문', async () => {
+  const adm = client();
+  await adm('/api/login', { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD });
+  const signup = async (nickname) => {
+    const call = client(), email = rnd() + '@t.io';
+    await call('/api/email/code', { email });
+    assert.equal((await call('/api/signup', { email, password: 'password1', nickname, code: lastCode(email), agree: true })).status, 200);
+    call.id = (await call('/api/me')).body.user.id;
+    return call;
+  };
+  const iv = await signup('질문면접관' + rnd());
+  assert.equal((await adm('/api/admin/users/' + iv.id, { role: 'interviewer' })).status, 200);
+  const ap = await signup('질문지원자' + rnd());
+
+  // 관리는 관리자만
+  assert.equal((await iv('/api/admin/questions')).status, 403);
+  assert.equal((await iv('/api/admin/questions', { kind: 'required', body: '면접관이 만든 질문' })).status, 403);
+  assert.equal((await adm('/api/admin/questions', { kind: 'maybe', body: '종류가 틀림' })).status, 400);
+  assert.equal((await adm('/api/admin/questions', { kind: 'required', body: '   ' })).status, 400);
+  assert.equal((await adm('/api/admin/questions', { kind: 'required', body: 'ㄱ'.repeat(301) })).status, 400);
+
+  // 필수 질문 추가 (공백은 한 칸으로) → 지원서에 나온다
+  const req1 = (await adm('/api/admin/questions', { kind: 'required', body: '  상담 가능한   요일은?  ' })).body.id;
+  assert.ok(req1);
+  const form = (await ap('/api/apply/questions')).body;
+  const mine = form.find((x) => x.id === req1);
+  assert.equal(mine.body, '상담 가능한 요일은?');
+  assert.ok(form.every((x) => x.kind === 'required'));
+
+  // 필수 질문에 모두 답해야 지원된다
+  const intro = '열 글자 넘는 자기소개입니다';
+  const full = Object.fromEntries(form.map((x) => [x.id, `답 ${x.id}`]));
+  const { [req1]: _, ...missing } = full;
+  assert.equal((await ap('/api/apply', { intro })).status, 409);
+  assert.equal((await ap('/api/apply', { intro, answers: missing })).status, 409, '화면에 없던 새 질문');
+  assert.equal((await ap('/api/apply', { intro, answers: { ...full, [req1]: '  ' } })).status, 400);
+  assert.equal((await ap('/api/apply', { intro, answers: { ...full, [req1]: 'ㄱ'.repeat(1001) } })).status, 400);
+  assert.equal((await ap('/api/apply', { intro, answers: { ...full, [req1]: '주말 저녁' } })).status, 200);
+
+  // 질문을 고쳐도 이미 낸 지원서엔 낼 때의 질문 글이 남는다 (면접관·관리자에게 보임, 순서도 그대로)
+  assert.equal((await adm('/api/admin/questions/' + req1, { body: '고친 질문' })).status, 200);
+  assert.equal((await adm('/api/admin/questions/999999999', { body: '없는 질문' })).status, 404);
+  assert.equal((await adm('/api/admin/questions/' + req1, { body: '' })).status, 400);
+  const row = (await adm('/api/admin/applications')).body.find((x) => x.user_id === ap.id);
+  assert.deepEqual(row.answers.map((x) => x.q), form.map((x) => x.id === req1 ? '상담 가능한 요일은?' : x.body));
+  assert.equal(row.answers.find((x) => x.q === '상담 가능한 요일은?').a, '주말 저녁');
+  const itvRow = (await iv('/api/interviews')).body.rows.find((x) => x.id === row.id);
+  assert.equal(itvRow.answers.length, form.length);
+
+  // 선택 질문: 추가·순서 바꾸기
+  const o1 = (await adm('/api/admin/questions', { kind: 'optional', body: '선택 질문 하나' + rnd() })).body.id;
+  const o2 = (await adm('/api/admin/questions', { kind: 'optional', body: '선택 질문 둘' + rnd() })).body.id;
+  const order = async () => (await adm('/api/admin/questions')).body.filter((x) => x.kind === 'optional').map((x) => x.id);
+  assert.deepEqual((await order()).slice(-2), [o1, o2]);
+  assert.equal((await adm(`/api/admin/questions/${o2}/move`, { dir: 'up' })).status, 200);
+  assert.deepEqual((await order()).slice(-2), [o2, o1]);
+  assert.equal((await adm(`/api/admin/questions/${o2}/move`, { dir: 'sideways' })).status, 400);
+  assert.ok(!(await ap('/api/apply/questions')).body.some((x) => x.id === o1), '선택 질문은 지원서에 없다');
+
+  // 면접실: 면접관·관리자에겐 선택 질문 목록이 오고, 지원자에겐 오지 않는다. 고른 질문은 그대로 보낸다
+  assert.equal((await iv(`/api/interviews/${row.id}/schedule`, { at: new Date(Date.now() + 86400000).toISOString() })).status, 200);
+  const room = (await iv(`/api/interviews/${row.id}`)).body;
+  assert.deepEqual(room.questions.slice(-2).map((x) => x.id), [o2, o1]);
+  assert.ok((await adm(`/api/interviews/${row.id}`)).body.questions);
+  const apRoom = (await ap(`/api/interviews/${row.id}`)).body;
+  assert.equal(apRoom.questions, undefined);
+  assert.equal(apRoom.application.answers.length, form.length, '지원자는 자기 답을 볼 수 있다');
+
+  // 지우기: 이미 낸 지원서의 답은 남는다
+  for (const id of [req1, o1, o2]) assert.equal((await adm(`/api/admin/questions/${id}/delete`, {})).status, 200);
+  assert.equal((await adm(`/api/admin/questions/${req1}/delete`, {})).status, 404);
+  assert.ok(!(await ap('/api/apply/questions')).body.some((x) => x.id === req1));
+  assert.equal((await adm('/api/admin/applications')).body.find((x) => x.id === row.id).answers.length, form.length);
+});
+
+test('지원서 임시저장', async () => {
+  const signup = async (nickname) => {
+    const call = client(), email = rnd() + '@t.io';
+    await call('/api/email/code', { email });
+    assert.equal((await call('/api/signup', { email, password: 'password1', nickname, code: lastCode(email), agree: true })).status, 200);
+    return call;
+  };
+  const ap = await signup('임시저장' + rnd()), other = await signup('남' + rnd());
+  assert.equal((await ap('/api/apply/draft')).body, null);
+  const [q1] = (await ap('/api/apply/questions')).body;
+
+  // 쓰다 만 지원서를 남긴다 (질문 번호가 아닌 키·빈 답은 버린다)
+  const saved = await ap('/api/apply/draft', { intro: '쓰다 만 자기소개', answers: { [q1.id]: '답 일부', x: '무시', 999999: '  ' } });
+  assert.equal(saved.status, 200); assert.ok(saved.body.updated_at);
+  const d = (await ap('/api/apply/draft')).body;
+  assert.equal(d.intro, '쓰다 만 자기소개'); assert.deepEqual(d.answers, { [q1.id]: '답 일부' });
+  assert.equal((await other('/api/apply/draft')).body, null, '남의 임시저장본은 안 보인다');
+  assert.equal((await ap('/api/apply/draft', { intro: 'ㄱ'.repeat(2001) })).status, 400);
+  assert.equal((await ap('/api/apply/draft', { intro: '', answers: { [q1.id]: 'ㄱ'.repeat(1001) } })).status, 400);
+  assert.equal((await ap('/api/apply/draft')).body.intro, '쓰다 만 자기소개', '실패한 저장은 덮어쓰지 않는다');
+
+  // 익명 손님·로그인 안 한 사람은 못 쓴다
+  const anon = client(); await anon('/api/anon', {});
+  assert.equal((await anon('/api/apply/draft', { intro: '익명' })).status, 403);
+  assert.equal((await client()('/api/apply/draft', { intro: '로그인 안 함' })).status, 401);
+
+  // 다 비우면 지운다
+  assert.equal((await ap('/api/apply/draft', { intro: '  ', answers: {} })).body.updated_at, null);
+  assert.equal((await ap('/api/apply/draft')).body, null);
+
+  // 지원서를 내면 임시저장본은 지운다
+  await ap('/api/apply/draft', { intro: '다시 쓰는 중' });
+  assert.equal((await applyAs(ap)).status, 200);
+  assert.equal((await ap('/api/apply/draft')).body, null);
 });

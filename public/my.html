@@ -38,10 +38,24 @@
     <div class="card">
     <p class="muted">다른 사람의 고민을 함께 들어주고 싶다면 지원해주세요. 지원서를 읽은 면접관과 채팅으로 면접을 본 뒤, 관리자 승인을 받으면 상담사로 활동할 수 있어요.</p>
     <div id="apps" class="muted" style="display:grid;gap:6px;margin-bottom:16px"></div>
-    <form id="f">
-      <label>자기소개 · 상담 경험 <textarea name="intro" minlength="10" maxlength="2000" required></textarea></label>
-      <p class="err" id="err"></p>
-      <button class="btn">지원서 제출</button>
+    <form id="f" novalidate>
+      <ol class="apply-steps" id="steps" hidden>
+        <li aria-current="step"><span>1</span> 기본 사항</li>
+        <li><span>2</span> 면접 질문</li>
+      </ol>
+      <div class="step" id="step1">
+        <label>자기소개 · 상담 경험 <textarea name="intro" minlength="10" maxlength="2000" required></textarea></label>
+        <p class="err" id="err1"></p>
+        <div class="draft-bar"><span class="muted draft-st" aria-live="polite"></span><button type="button" class="btn sm" data-draft>임시저장</button></div>
+        <div class="actions step-act"><button class="btn primary" id="nextBtn">지원서 제출</button></div>
+      </div>
+      <div class="step" id="step2" hidden>
+        <p class="muted" id="qsHelp"></p>
+        <div id="qs" class="apply-qs"></div>
+        <p class="err" id="err"></p>
+        <div class="draft-bar"><span class="muted draft-st" aria-live="polite"></span><button type="button" class="btn sm" data-draft>임시저장</button></div>
+        <div class="actions step-act"><button type="button" class="btn" id="prevBtn">이전</button><button class="btn primary">지원서 제출</button></div>
+      </div>
     </form>
     </div>
   </section>
@@ -68,13 +82,115 @@ boot(true).then(async ({ user }) => {
         a.note ? el('span', { class: 'pre' }, a.note) : null,
         el('div', { class: 'actions' }, el('a', { class: 'btn sm primary', href: '/interview?id=' + a.id }, '면접실 들어가기'))) : null)));
     if (apps.some((a) => a.status === 'pending' || a.status === 'interview')) f.hidden = true;
+    else {
+      await loadQuestions();
+      await loadDraft();
+      if (location.hash === STEP2) history.replaceState(null, '', location.pathname); // 새로 열면 1단계부터
+      setStep(1, true);
+    }
   }
 });
+// 지원서는 두 단계: 1) 기본 사항(자기소개) → '다음' → 2) 관리자가 정한 필수 면접 질문에 모두 답하고 제출
+// 필수 질문이 없으면 1단계에서 바로 제출한다. 뒤로 가기를 누르면 1단계로 돌아간다 (쓴 내용은 그대로)
+let qList = [];
+const STEP2 = '#apply-2';
+function setStep(n, quiet) {
+  if (n === 2 && !qList.length) n = 1;
+  step1.hidden = n !== 1; step2.hidden = n !== 2;
+  steps.hidden = !qList.length;
+  steps.querySelectorAll('li').forEach((li, i) => (i + 1 === n ? li.setAttribute('aria-current', 'step') : li.removeAttribute('aria-current')));
+  nextBtn.textContent = qList.length ? '다음' : '지원서 제출';
+  err.textContent = err1.textContent = '';
+  const box = n === 1 ? step1 : step2;
+  if (quiet) return; // 처음 열 땐 움직이지 않는다
+  box.classList.remove('enter'); void box.offsetWidth; box.classList.add('enter'); // 넘어가는 느낌
+  apply.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  (n === 1 ? f.intro : qs.querySelector('textarea'))?.focus({ preventScroll: true });
+}
+// 다시 불러와도 이미 쓴 답은 남긴다
+async function loadQuestions() {
+  const kept = Object.fromEntries([...qs.querySelectorAll('textarea')].map((t) => [t.dataset.q, t.value]));
+  qList = await api('/api/apply/questions');
+  qsHelp.textContent = `면접관이 지원서와 함께 읽어요. ${qList.length}개 질문에 모두 답해주세요.`;
+  qs.replaceChildren(...qList.map((x, i) => el('label', {}, `${i + 1}. ${x.body}`,
+    el('textarea', { class: 'short', 'data-q': x.id, maxlength: '1000', required: true }, kept[x.id] || ''))));
+  nextBtn.textContent = qList.length ? '다음' : '지원서 제출';
+  steps.hidden = !qList.length;
+}
+const introOk = () => {
+  const n = f.intro.value.trim().length;
+  err1.textContent = n < 10 ? '자기소개를 10자 이상 써주세요.' : n > 2000 ? '자기소개는 2000자까지 쓸 수 있어요.' : '';
+  if (err1.textContent) f.intro.focus();
+  return !err1.textContent;
+};
+async function submit(errBox) {
+  const answers = Object.fromEntries([...qs.querySelectorAll('textarea')].map((t) => [t.dataset.q, t.value]));
+  submitted = true; clearTimeout(draftT); // 내는 동안·낸 뒤엔 임시저장하지 않는다 (서버가 임시저장본을 지운다)
+  try { await api('/api/apply', { intro: f.intro.value, answers }); dirty = false; location.hash = ''; location.reload(); }
+  catch (x) {
+    submitted = false;
+    if (x.status === 409 && /질문/.test(x.message)) { // 쓰는 동안 질문이 바뀌었으면 새 질문으로
+      await loadQuestions().catch(() => {});
+      if (qList.length) { if (step2.hidden) history.pushState(null, '', STEP2); setStep(2); }
+      (qList.length ? err : err1).textContent = x.message;
+      return;
+    }
+    errBox.textContent = x.message;
+  }
+}
 f.onsubmit = async (e) => {
   e.preventDefault();
-  try { await api('/api/apply', Object.fromEntries(new FormData(f))); location.reload(); }
-  catch (x) { err.textContent = x.message; }
+  const btn = e.submitter; if (btn) btn.disabled = true;
+  if (!step1.hidden) {
+    if (introOk()) {
+      if (qList.length) { history.pushState(null, '', STEP2); setStep(2); saveDraft(); }
+      else await submit(err1);
+    }
+  } else {
+    // 비운 답이 있으면 그 칸으로
+    const empty = [...qs.querySelectorAll('textarea')].find((t) => !t.value.trim());
+    if (empty) { err.textContent = '필수 질문에 모두 답해주세요.'; empty.focus(); }
+    else await submit(err);
+  }
+  if (btn) btn.disabled = false;
 };
+// ── 임시저장 ── 쓰는 중엔 잠깐 멈추면 저절로, '임시저장'을 누르면 바로, 창을 닫거나 다른 앱으로 넘어갈 때도 남긴다
+let dirty = false, submitted = false, draftT;
+const draftBody = () => ({ intro: f.intro.value, answers: Object.fromEntries([...qs.querySelectorAll('textarea')].map((t) => [t.dataset.q, t.value])) });
+const draftSt = (text) => f.querySelectorAll('.draft-st').forEach((x) => (x.textContent = text));
+const savedAt = (at) => draftSt(at ? `임시저장됨 · ${fmt(at).slice(5)}` : '');
+async function loadDraft() {
+  const d = await api('/api/apply/draft').catch(() => null);
+  if (!d) return;
+  f.intro.value = d.intro;
+  qs.querySelectorAll('textarea').forEach((t) => { if (d.answers[t.dataset.q] != null) t.value = d.answers[t.dataset.q]; });
+  savedAt(d.updated_at);
+}
+async function saveDraft(manual) {
+  clearTimeout(draftT);
+  if (submitted || (!dirty && !manual)) return;
+  dirty = false;
+  draftSt('저장 중…');
+  try {
+    const r = await api('/api/apply/draft', draftBody());
+    if (r.updated_at) savedAt(r.updated_at); else draftSt(manual ? '저장할 내용이 없어요' : '');
+  } catch (x) { dirty = true; draftSt('임시저장 못 했어요'); }
+}
+f.addEventListener('input', () => {
+  if (submitted) return;
+  dirty = true; draftSt('');
+  clearTimeout(draftT); draftT = setTimeout(saveDraft, 1500);
+});
+f.querySelectorAll('[data-draft]').forEach((b) => (b.onclick = () => saveDraft(true)));
+const flush = () => {
+  if (!dirty || submitted) return;
+  dirty = false; clearTimeout(draftT);
+  navigator.sendBeacon('/api/apply/draft', new Blob([JSON.stringify(draftBody())], { type: 'application/json' }));
+};
+addEventListener('pagehide', flush);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+prevBtn.onclick = () => (location.hash === STEP2 ? history.back() : setStep(1));
+addEventListener('popstate', () => { if (!f.hidden && !apply.hidden) setStep(location.hash === STEP2 && f.intro.value.trim() ? 2 : 1); });
 </script>
 </body>
 </html>
