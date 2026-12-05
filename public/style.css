@@ -490,7 +490,7 @@ dialog.sheet textarea.short { min-height: 96px; }
 .eval-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .itv-eval summary .muted, .itv-eval .eval-head .muted { flex-basis: auto; margin: 0; }
 .eval-head .muted { margin-left: auto !important; }
-.rate-row { margin-top: 6px; }
+.rate-row { margin-top: 6px; text-align: right; }
 
 /* ── 스켈레톤: 내용을 받는 동안의 뼈대 (app.js skeleton·skeletonize, HTML 의 data-sk) ──
    빨리 오면 보이지 않게 잠깐 기다렸다 나타나고, 빛이 왼쪽에서 오른쪽으로 쓸고 지나간다 */
