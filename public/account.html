@@ -22,9 +22,12 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Love Design">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preload" href="/top.css" as="style">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js"></script>
+<script>prefetch('/api/account'); // 로그인 확인과 함께 바로 요청 (app.js)</script>
 <script src="/vendor/webauthn.js"></script>
 </head>
 <body>
@@ -39,7 +42,7 @@
     <div class="card">
       <div class="profile">
         <button type="button" class="av-btn" id="avPick" aria-label="프로필 사진 변경" disabled>
-          <span id="avView"></span>
+          <span id="avView" data-sk="avatar"></span>
           <span class="av-cover" id="avCover" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
             <span id="avCoverText">사진 변경</span>
@@ -48,7 +51,7 @@
         <input type="file" id="avFile" accept="image/jpeg,image/png,image/webp,image/*" hidden>
         <div class="profile-main">
           <div class="nick-row" id="nickView">
-            <b class="nick" id="nickText"></b>
+            <b class="nick" id="nickText" data-sk="line"></b>
             <button type="button" class="btn sm" id="nickEdit" hidden>수정</button>
           </div>
           <form class="nick-form" id="nickForm" hidden>
@@ -61,7 +64,7 @@
         </div>
       </div>
       <p class="err" id="profMsg"></p>
-      <dl class="info" id="info"></dl>
+      <dl class="info" id="info" data-sk="dl:3"></dl>
     </div>
   </section>
 

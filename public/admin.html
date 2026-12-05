@@ -9,9 +9,12 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Love Design">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preload" href="/top.css" as="style">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js"></script>
+<script>if (!/#mail/.test(location.hash)) prefetch('/api/admin/applications'); // 첫 탭 목록을 로그인 확인과 함께 바로 요청 (app.js)</script>
 </head>
 <body>
 <main class="wrap">
@@ -28,7 +31,7 @@
     <button class="btn sm" role="tab" data-t="bans">처벌 기록</button>
     <button class="btn sm" role="tab" data-t="mail">메일함 <span class="count" id="unseen" hidden></span></button>
   </div>
-  <div id="out"></div>
+  <div id="out" data-sk="card:3"></div>
 </main>
 <dialog class="sheet wide" id="readDlg" aria-labelledby="readH">
   <form id="replyF">
@@ -332,6 +335,7 @@ document.querySelectorAll('dialog.sheet').forEach((d) => d.addEventListener('cli
 
 let cur = 'apps';
 async function show(t) {
+  if (t !== cur) skeletonize(out, 'card', 3); // 다른 탭으로 넘어갈 때만 (같은 탭 새로고침은 내용을 그대로 두고 바꾼다)
   cur = t;
   document.querySelectorAll('[data-t]').forEach((b) => {
     b.setAttribute('aria-selected', b.dataset.t === t);

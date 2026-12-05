@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const express = require('express');
 const session = require('express-session');
+const compression = require('compression');
 const MySQLStore = require('express-mysql-session')(session);
 const bcrypt = require('bcryptjs');
 const { Server } = require('socket.io');
@@ -24,6 +25,8 @@ const MAX_AVATAR = 512 * 1024; // 브라우저에서 줄여 보내므로 보통 
 
 const app = express();
 app.set('trust proxy', 1);
+// 응답 압축 (gzip/deflate): HTML·JS·CSS·JSON 이 몇 분의 1 로 줄어 첫 화면이 빨리 뜬다. 이미지 등 이미 압축된 형식과 1KB 미만은 그대로
+app.use(compression());
 // 메일 답장·작성은 본문이 길 수 있어서 따로 넉넉하게 받는다
 const jsonSmall = express.json({ limit: '20kb' });
 const jsonMail = express.json({ limit: '200kb' });

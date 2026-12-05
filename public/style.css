@@ -490,3 +490,78 @@ dialog.sheet textarea.short { min-height: 96px; }
 .eval-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .itv-eval summary .muted, .itv-eval .eval-head .muted { flex-basis: auto; margin: 0; }
 .eval-head .muted { margin-left: auto !important; }
+.rate-row { margin-top: 6px; }
+
+/* ── 스켈레톤: 내용을 받는 동안의 뼈대 (app.js skeleton·skeletonize, HTML 의 data-sk) ──
+   빨리 오면 보이지 않게 잠깐 기다렸다 나타나고, 빛이 왼쪽에서 오른쪽으로 쓸고 지나간다 */
+.sk { display: block; position: relative; overflow: hidden; border-radius: 6px; background: var(--chip); }
+.sk::after { content: ""; position: absolute; inset: 0; translate: -100% 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bg) 75%, transparent), transparent); }
+.sk-line { height: .8em; margin: .3em 0; max-width: 100%; }
+.sk-card { display: grid; gap: 10px; }
+.sk-card .row { flex-wrap: nowrap; align-items: center; }
+.sk-card .row .sk-line { height: 1em; }
+.sk-tag { flex: none; width: 52px; height: 22px; border-radius: 999px; }
+.sk-avatar { width: 96px; height: 96px; border-radius: 50%; }
+.sk-row { display: contents; } /* 정보 표(dl)의 두 칸에 하나씩 */
+.sk-row .sk-line { height: 1em; min-width: 64px; }
+[data-sk="line"] > .sk-line { display: inline-block; vertical-align: middle; width: min(14em, 60vw); }
+.sk-msg { display: grid; gap: 6px; justify-items: start; }
+.sk-msg.me { justify-items: end; }
+.sk-who { width: 96px; height: 10px; margin: 0 6px; }
+.sk-bubble { height: 42px; max-width: min(76%, 560px); border-radius: 18px 18px 18px 4px; background: var(--surface); border: 1px solid var(--line); }
+.sk-msg.me .sk-bubble { border-radius: 18px 18px 4px 18px; background: var(--chip); border-color: transparent; }
+.w20 { width: 20%; } .w35 { width: 35%; } .w40 { width: 40%; } .w50 { width: 50%; } .w55 { width: 55%; }
+.w60 { width: 60%; } .w65 { width: 65%; } .w70 { width: 70%; } .w75 { width: 75%; }
+/* 상단바 뼈대: 로그인 상태를 받는 동안 메뉴·버튼 자리 */
+.sk-top .nav { pointer-events: none; gap: 10px; }
+.sk-top .sk-pill { height: 18px; border-radius: 999px; flex: none; }
+.sk-top .sk-cta { flex: none; width: 76px; height: 36px; border-radius: 999px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sk-item, .sk-top .sk { animation: sk-in .3s ease-out .15s both; }
+  .sk-card { animation-delay: calc(.15s + var(--i, 0) * 70ms); }
+  .sk::after { animation: sk-shine 1.5s ease-in-out infinite; }
+  @keyframes sk-in { from { opacity: 0; } }
+  @keyframes sk-shine { 60%, to { translate: 100% 0; } }
+
+  /* 뼈대가 걷히면 진짜 내용이 아래에서 살짝 떠오르며 차례로 나타난다 */
+  .sk-done > * { animation: rise-in .45s cubic-bezier(.2, .8, .2, 1) both; }
+  .sk-done > :nth-child(2) { animation-delay: .05s; }
+  .sk-done > :nth-child(3) { animation-delay: .1s; }
+  .sk-done > :nth-child(4) { animation-delay: .15s; }
+  .sk-done > :nth-child(5) { animation-delay: .2s; }
+  .sk-done > :nth-child(n+6) { animation-delay: .24s; }
+  /* 채팅·정보 표·글 한 줄은 통째로 */
+  .msgs.sk-done > *, .info.sk-done > * { animation: none; }
+  .msgs.sk-done, .info.sk-done, [data-sk="line"].sk-done { animation: fade-in .35s ease-out both; }
+  @keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes fade-in { from { opacity: 0; } }
+
+  /* 뼈대 상단바가 진짜로 바뀌면 메뉴·버튼이 스르르 */
+  .top-reveal .nav, .top-reveal .noti, .top-reveal .me-menu, .top-reveal .cta { animation: fade-in .3s ease-out both; }
+
+  /* 채팅: 방금 온 말풍선은 톡 떠오르고, 안내·입력 중 표시는 스르르 */
+  .msg.pop { animation: msg-pop .34s cubic-bezier(.2, .9, .3, 1.15) both; transform-origin: 0 100%; }
+  .msg.me.pop { transform-origin: 100% 100%; }
+  @keyframes msg-pop { from { opacity: 0; transform: translateY(10px) scale(.94); } }
+  .notice, .typing { animation: fade-in .3s ease-out both; }
+
+  /* 시트 창: 열 때 살짝 올라오고 뒤가 서서히 어두워진다 (휴대폰에선 아래에서 밀려 올라온다) */
+  dialog.sheet[open] { animation: sheet-in .28s cubic-bezier(.2, .8, .2, 1); }
+  dialog.sheet[open]::backdrop { animation: fade-in .28s ease-out; }
+  @keyframes sheet-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+  @media (max-width: 720px) {
+    dialog.sheet[open] { animation-name: sheet-up; }
+    @keyframes sheet-up { from { transform: translateY(60px); opacity: 0; } }
+  }
+
+  /* 펼치기(상담 기록·자주 묻는 질문·평가 목록): 높이가 부드럽게 늘고 준다 — 지원하는 브라우저만 */
+  @supports selector(::details-content) {
+    details { interpolate-size: allow-keywords; }
+    details::details-content { block-size: 0; overflow-y: clip; transition: block-size .3s cubic-bezier(.2, .8, .2, 1), content-visibility .3s allow-discrete; }
+    details[open]::details-content { block-size: auto; }
+  }
+
+  /* 버튼을 누르고 기다리는 동안(비활성) 흐려지는 것도 부드럽게 */
+  .btn { transition: border-color .2s, background .2s, color .2s, opacity .2s, transform .15s; }
+}

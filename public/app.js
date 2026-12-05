@@ -35,6 +35,94 @@ function rememberMe(u) { try { sessionStorage.setItem(ME_KEY, JSON.stringify(u |
 function forgetMe() { try { sessionStorage.removeItem(ME_KEY); } catch {} }
 const sameMe = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
 
+// ── 미리 받기 ──
+// app.js 는 <head> 에서 읽히므로, 본문·CSS·글꼴을 받는 동안 이 화면에 필요한 API 응답을 먼저 요청해 둔다.
+// 화면 스크립트가 같은 주소를 api() 로 부르면 새로 요청하지 않고 이 응답을 쓴다 (한 번만). 쓰지 않으면 그냥 버려진다.
+const early = new Map();
+function prefetch(...paths) {
+  for (const p of paths) {
+    if (early.has(p)) continue;
+    const r = fetch(p);
+    r.catch(() => {}); // 실패는 api() 가 받아서 처리한다
+    early.set(p, r);
+  }
+}
+prefetch('/api/me'); // 모든 화면이 맨 먼저 로그인 상태를 묻는다
+// 로그인돼 있던 탭이면 알림·채팅에 쓰는 소켓 스크립트도 미리 받아 둔다 (상단바를 그린 뒤에야 요청하던 것)
+if (cachedMe()) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href: '/socket.io/socket.io.js' }));
+// 다음 화면 미리 받기: 링크에 마우스를 올리거나(잠깐 머물면) 누르기 시작하면 그 페이지 HTML 을 미리 받아, 누르는 순간 바로 넘어가게 한다.
+// 페이지 스크립트는 실행하지 않는다 (prefetch 만, prerender 아님). API·외부 링크·새 창·다운로드는 빼고.
+{
+  const skip = (a) => !a.href || a.target || a.hasAttribute('download') || a.origin !== location.origin
+    || a.pathname.startsWith('/api/') || a.pathname.startsWith('/socket.io/') || (a.pathname === location.pathname && a.search === location.search);
+  if (HTMLScriptElement.supports?.('speculationrules')) {
+    const s = document.createElement('script');
+    s.type = 'speculationrules';
+    s.textContent = JSON.stringify({ prefetch: [{ where: { and: [{ href_matches: '/*' },
+      { not: { href_matches: '/api/*' } }, { not: { href_matches: '/socket.io/*' } },
+      { not: { selector_matches: '[target], [download]' } }] }, eagerness: 'moderate' }] });
+    document.head.append(s);
+  } else {
+    const done = new Set();
+    const warm = (e) => {
+      const a = e.target.closest?.('a[href]');
+      if (!a || skip(a) || done.has(a.href)) return;
+      done.add(a.href);
+      document.head.append(Object.assign(document.createElement('link'), { rel: 'prefetch', href: a.href }));
+    };
+    addEventListener('pointerover', warm, { passive: true });
+    addEventListener('touchstart', warm, { passive: true });
+    addEventListener('focusin', warm);
+  }
+}
+
+// ── 스켈레톤 ──
+// 내용이 올 자리에 회색 뼈대를 먼저 보여 준다. HTML 에서는 data-sk="종류:개수" 로 표시만 해 두면 여기서 채우고,
+// 화면 스크립트가 진짜 내용을 넣는 순간 뼈대를 걷어내고 내용을 부드럽게 띄운다 (style.css .sk·.sk-done).
+// 종류: card(목록 카드) · msg(채팅 말풍선) · line(글 한 줄) · dl(정보 표) · avatar(사진)
+function skeleton(kind, n = 1) {
+  const bar = (cls) => el('i', { class: 'sk ' + cls });
+  const one = (i) => {
+    switch (kind) {
+      case 'msg': return el('div', { class: 'sk-item sk-msg' + (i % 3 === 1 ? ' me' : '') }, bar('sk-who'), bar('sk-bubble w' + [60, 40, 75][i % 3]));
+      case 'line': return bar('sk-item sk-line w' + (i ? 40 : 70));
+      case 'dl': return el('div', { class: 'sk-item sk-row' }, bar('sk-line w20'), bar('sk-line w50'));
+      case 'avatar': return bar('sk-item sk-avatar');
+      default: return el('div', { class: 'sk-item card sk-card', style: `--i:${i}` }, el('div', { class: 'row' }, bar('sk-line w' + [50, 35, 60][i % 3]), bar('sk-tag')), bar('sk-line w' + [70, 55, 65][i % 3]));
+    }
+  };
+  return Array.from({ length: n }, (_, i) => one(i));
+}
+// 상자에 뼈대를 넣고, 다른 내용이 들어오면 뼈대를 걷고 그 내용을 한 번 띄운다
+function skeletonize(box, kind, n) {
+  box.setAttribute('aria-busy', 'true');
+  box.classList.remove('sk-done');
+  box.replaceChildren(...skeleton(kind, n));
+  box.querySelectorAll('.sk-item').forEach((x) => x.setAttribute('aria-hidden', 'true'));
+  box.skObs?.disconnect();
+  const obs = box.skObs = new MutationObserver(() => {
+    if (box.querySelector(':scope > :not(.sk-item)') || box.textContent.trim()) unskeleton(box);
+  });
+  obs.observe(box, { childList: true });
+}
+// 뼈대를 걷는다 — 보통은 내용이 들어오면 저절로 되고, 비어 있는 게 정상인 상자(메시지 없는 채팅 등)는 직접 부른다
+function unskeleton(box) {
+  if (!box.skObs) return;
+  box.skObs.disconnect(); box.skObs = null;
+  box.querySelectorAll(':scope > .sk-item').forEach((x) => x.remove());
+  box.removeAttribute('aria-busy');
+  box.classList.add('sk-done');
+  setTimeout(() => box.classList.remove('sk-done'), 900); // 다음 새로고침 땐 다시 띄우지 않는다
+}
+function fillSkeletons() {
+  document.querySelectorAll('[data-sk]').forEach((box) => {
+    if (box.childNodes.length) return; // 내용이 벌써 왔다
+    const [kind, n] = box.dataset.sk.split(':');
+    skeletonize(box, kind, Number(n) || 1);
+  });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fillSkeletons); else fillSkeletons();
+
 // 화면 테마: 고른 게 없으면 기기 설정을 따른다(top.css 의 prefers-color-scheme).
 const THEMES = ['system', 'light', 'dark'];
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
@@ -381,9 +469,12 @@ function themeButton() {
 // 공통 헬퍼
 async function api(path, body) {
   if (body !== undefined && /^\/api\/(login|logout|signup|anon|passkey\/login|account)/.test(path)) forgetMe();
-  const r = await fetch(path, body === undefined ? {} : {
+  if (body !== undefined) early.clear(); // 무언가 바꿨으면 미리 받아 둔 응답은 낡았을 수 있다
+  const pre = body === undefined && early.get(path);
+  if (pre) early.delete(path); // 미리 받은 응답은 한 번만 쓴다 (본문은 한 번만 읽을 수 있다)
+  const r = await (pre || fetch(path, body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
+  }));
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error || '오류가 났어요.'), { status: r.status });
   return data;
@@ -845,12 +936,22 @@ function topbar(user) {
     user ? el('a', { class: 'cta', href: '/new' }, '새 상담') : el('a', { class: 'cta', href: '/signup' }, '회원가입')));
 }
 
+// 로그인 상태를 기다리는 동안의 상단바: 로고는 그대로, 메뉴·버튼 자리는 뼈대
+function topbarSkeleton() {
+  const pill = (w) => el('i', { class: 'sk sk-pill', style: `width:${w}px` });
+  return el('header', { class: 'top sk-top', 'aria-busy': 'true' }, el('div', { class: 'top-in' },
+    el('a', { class: 'logo', href: '/', 'aria-label': 'Love Design 처음으로' }, logoMark(), el('small', {}, el('b', {}, 'L'), 'ove ', el('b', {}, 'D'), 'esign')),
+    el('nav', { class: 'nav', 'aria-hidden': 'true' }, pill(56), pill(48), pill(44)),
+    themeButton(), el('i', { class: 'sk sk-pill sk-cta', 'aria-hidden': 'true' })));
+}
+
 // 상단바를 그리고 로그인 정보를 돌려준다. need: true(로그인 필요) 또는 역할 배열
 // 직전 화면에서 본 로그인 상태가 있으면 상단바를 먼저 그리고, 응답이 다르면 바꾼다
 async function boot(need) {
   if (!document.querySelector('.sky-scene')) document.body.prepend(skyScene('page'));
   const known = cachedMe();
-  let bar = known === undefined ? null : document.body.insertBefore(topbar(known), document.body.firstChild);
+  // 로그인 상태를 아직 모르면(이 탭의 첫 화면) 같은 높이의 뼈대 상단바를 먼저 두어, 응답이 와도 본문이 밀려 내려가지 않게 한다
+  const bar = document.body.insertBefore(known === undefined ? topbarSkeleton() : topbar(known), document.body.firstChild);
   // 바닥글: 채팅 화면과 홈 화면 앱에선 그리지 않는다 (앱에선 약관·위기 상담 번호가 프로필 메뉴에 있다)
   if (!document.querySelector('main.chat') && !standalone()) {
     document.body.append(el('footer', { class: 'foot' }, el('div', { class: 'foot-in' },
@@ -861,11 +962,16 @@ async function boot(need) {
       crisisLine('help'),
       el('span', {}, '© Love Design'))));
   }
-  const me = await api('/api/me');
+  let me;
+  try { me = await api('/api/me'); }
+  catch (x) { if (known === undefined) bar.replaceWith(topbar(null)); throw x; } // 뼈대만 남지 않게
   const { user } = me;
   rememberMe(user);
-  if (!bar) document.body.prepend(topbar(user));
-  else if (!sameMe(user, known)) bar.replaceWith(topbar(user));
+  if (known === undefined || !sameMe(user, known)) {
+    const real = topbar(user);
+    if (known === undefined) real.classList.add('top-reveal'); // 뼈대에서 바뀔 땐 메뉴가 스르르 나타난다
+    bar.replaceWith(real);
+  }
   if (need && !user) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('login'); }
   if (Array.isArray(need) && !need.includes(user.role)) { document.querySelector('main').replaceChildren(el('p', {}, '권한이 없어요.')); throw new Error('role'); }
   return me; // { user, categories, social }

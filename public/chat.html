@@ -22,21 +22,24 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Love Design">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preload" href="/top.css" as="style">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js"></script>
+<script>prefetch('/api/consultations/' + Number(new URLSearchParams(location.search).get('id'))); // 로그인 확인과 함께 바로 요청 (app.js)</script>
 </head>
 <body>
 <main class="chat">
   <div class="head row">
-    <div><a class="back" id="back" href="/my">← 내 상담</a><div class="t"><b id="title"></b> <span id="st"></span></div><div class="muted" id="info"></div></div>
+    <div><a class="back" id="back" href="/my">← 내 상담</a><div class="t"><b id="title" data-sk="line"></b> <span id="st"></span></div><div class="muted" id="info" data-sk="line"></div></div>
     <div class="head-act">
       <button class="btn sm" id="noteBtn" hidden>상담 기록</button>
       <button class="btn sm" id="reviewBtn" hidden>후기 남기기</button>
       <button class="btn sm" id="endBtn" hidden>상담 종료</button>
     </div>
   </div>
-  <div class="msgs" id="msgs"></div>
+  <div class="msgs" id="msgs" data-sk="msg:4"></div>
   <form class="send" id="f"><textarea id="t" maxlength="2000" placeholder="메시지를 입력하세요 (Enter 전송, Shift+Enter 줄바꿈)" required></textarea><button class="btn primary">전송</button></form>
 </main>
 <dialog class="sheet" id="noteDlg" aria-labelledby="noteH">
@@ -68,8 +71,8 @@
 <script>
 const id = Number(new URLSearchParams(location.search).get('id'));
 let me, c, note, review, canNote;
-function add(m) {
-  msgs.append(el('div', { class: 'msg' + (m.sender_id === me.id ? ' me' : '') },
+function add(m, live) { // live: 방금 온 메시지 → 말풍선이 톡 떠오른다
+  msgs.append(el('div', { class: 'msg' + (m.sender_id === me.id ? ' me' : '') + (live ? ' pop' : '') },
     el('div', { class: 'who' }, m.sender_id === me.id ? null : avatar(m, 22),
       el('span', {}, m.nickname + (isStaffRole(m) ? ' · ' + ROLE[m.role] : '') + ' · ' + fmt(m.created_at).slice(11))),
     el('div', { class: 'b' }, m.body)));
@@ -114,14 +117,14 @@ boot(true).then(async ({ user }) => {
   try { data = await api('/api/consultations/' + id); }
   catch (x) { document.querySelector('main').replaceChildren(el('p', { class: 'wrap' }, x.message)); return; }
   c = data.consultation; note = data.note; review = data.review; canNote = data.can_note;
-  render(); data.messages.forEach(add);
+  render(); data.messages.forEach((m) => add(m)); unskeleton(msgs);
   if (me.id !== c.client_id && isStaffRole(me)) { back.href = '/counselor'; back.textContent = '← 상담사'; }
   if (c.status === 'closed') closedNotice();
   if (canNote && new URLSearchParams(location.search).has('note')) openNote();
   const s = await liveSocket();
   const join = () => s.emit('join', id);
   s.on('connect', join); if (s.connected) join();
-  s.on('msg', add);
+  s.on('msg', (m) => add(m, true));
   // 상대방이 입력 중이면 표시 (같은 사람의 다른 탭이 보낸 신호는 무시)
   s.on('typing', ({ id: cid, from, on }) => {
     const mine = me.id === c.client_id ? 'client' : me.id === c.counselor_id ? 'counselor' : null;

@@ -10,21 +10,24 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Love Design">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preload" href="/top.css" as="style">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js"></script>
+<script>prefetch('/api/interviews/' + Number(new URLSearchParams(location.search).get('id'))); // 로그인 확인과 함께 바로 요청 (app.js)</script>
 </head>
 <body>
 <main class="chat">
   <div class="head row">
-    <div><a class="back" id="back" href="/my">← 내 상담</a><div class="t"><b>상담사 면접</b> <span id="st"></span></div><div class="muted" id="info"></div></div>
+    <div><a class="back" id="back" href="/my">← 내 상담</a><div class="t"><b>상담사 면접</b> <span id="st"></span></div><div class="muted" id="info" data-sk="line"></div></div>
     <div class="head-act">
       <button class="btn sm" id="introBtn" hidden>지원서</button>
       <button class="btn sm" id="askBtn" hidden>질문 고르기</button>
       <button class="btn sm" id="evalBtn" hidden>평가 남기기</button>
     </div>
   </div>
-  <div class="msgs" id="msgs"></div>
+  <div class="msgs" id="msgs" data-sk="msg:4"></div>
   <form class="send" id="f"><textarea id="t" maxlength="2000" placeholder="메시지를 입력하세요 (Enter 전송, Shift+Enter 줄바꿈)" required></textarea><button class="btn primary">전송</button></form>
 </main>
 <dialog class="sheet" id="introDlg" aria-labelledby="introH">
@@ -67,11 +70,11 @@ let me, a, sock, optQs = [], seen = new Set(), sent = [];
 const iv = () => a.interview;
 const myEval = () => (a.evaluations || []).find((e) => e.judge_id === me.id);
 const setScore = bindScore(evalF);
-function add(m) {
+function add(m, live) { // live: 방금 온 메시지 → 말풍선이 톡 떠오른다
   if (seen.has(m.id)) return; // 다시 읽어 올 때 겹치지 않게
   seen.add(m.id);
   if (m.sender_id === me.id) sent.push(m.body);
-  msgs.append(el('div', { class: 'msg' + (m.sender_id === me.id ? ' me' : '') },
+  msgs.append(el('div', { class: 'msg' + (m.sender_id === me.id ? ' me' : '') + (live ? ' pop' : '') },
     el('div', { class: 'who' }, m.sender_id === me.id ? null : avatar(m, 22),
       el('span', {}, m.nickname + (m.sender_id === a.user_id ? ' · 지원자' : ' · 면접관') + ' · ' + fmt(m.created_at).slice(11))),
     el('div', { class: 'b' }, m.body)));
@@ -109,7 +112,8 @@ async function fetchRoom() {
   a = data.application;
   optQs = data.questions || [];
   render();
-  data.messages.forEach(add);
+  data.messages.forEach((m) => add(m));
+  unskeleton(msgs);
 }
 boot(true).then(async ({ user }) => {
   me = user;
@@ -120,7 +124,7 @@ boot(true).then(async ({ user }) => {
   const s = sock = await liveSocket();
   const join = () => s.emit('ijoin', id);
   s.on('connect', join); if (s.connected) join();
-  s.on('imsg', (m) => { if (m.application_id === id) add(m); });
+  s.on('imsg', (m) => { if (m.application_id === id) add(m, true); });
   // 일정·면접관·평가·심사 결과가 바뀌면 다시 읽는다 (면접관이 바뀌어 더 볼 수 없으면 안내)
   s.on('istatus', () => fetchRoom().catch((x) => document.querySelector('main').replaceChildren(el('p', { class: 'wrap' }, x.message))));
   f.onsubmit = (e) => {
