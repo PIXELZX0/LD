@@ -1,4 +1,5 @@
 const path = require('node:path');
+const fs = require('node:fs');
 const crypto = require('node:crypto');
 const http = require('node:http');
 const express = require('express');
@@ -1360,7 +1361,38 @@ app.post('/api/admin/mail/:box/:uid/delete', admin, mailbox, mailWrap(async (req
 }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: '없는 주소예요.' }));
-app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+// ── 정적 파일 캐시 ──
+// HTML·CSS 안의 /style.css·/app.js·아이콘 주소에 내용 해시(?v=)를 붙여 서버가 시작할 때 메모리에 둔다.
+// ?v= 가 붙은 요청은 1년 동안 다시 묻지 않고(immutable), 배포로 파일이 바뀌면 해시가 바뀌어 새 주소로 받는다.
+// HTML 은 매번 확인(no-cache)해서 배포 즉시 새 해시를 가리킨다. 해시 없이 오는 아이콘·og.png(매니페스트·SNS 미리보기)는 하루.
+const PUB = path.join(__dirname, 'public');
+const pubFiles = fs.readdirSync(PUB);
+const readPub = (f) => fs.readFileSync(path.join(PUB, f));
+const assetVer = {};
+for (const f of pubFiles) if (/\.(css|js|png|svg|webmanifest)$/.test(f) && f !== 'sw.js') assetVer[f] = sha(readPub(f)).slice(0, 10);
+const stampAssets = (text) => text.replace(/(["'])\/([\w.-]+)\1/g, (m, q, f) => (assetVer[f] ? `${q}/${f}?v=${assetVer[f]}${q}` : m));
+const memPub = new Map(); // 요청 경로 → 해시를 붙여 고친 내용
+for (const f of pubFiles.filter((x) => x.endsWith('.css'))) {
+  const body = stampAssets(readPub(f).toString());
+  assetVer[f] = sha(body).slice(0, 10);
+  memPub.set('/' + f, { f, body });
+}
+for (const f of pubFiles.filter((x) => x.endsWith('.html'))) {
+  const page = { f, body: stampAssets(readPub(f).toString()) };
+  memPub.set('/' + f, page).set('/' + f.slice(0, -5), page);
+  if (f === 'index.html') memPub.set('/', page);
+}
+function pubCache(req, f) {
+  if (assetVer[f] && req.query.v === assetVer[f]) return 'public, max-age=31536000, immutable';
+  if (/\.(png|svg|webmanifest)$/.test(f)) return 'public, max-age=86400';
+  return 'no-cache';
+}
+app.use((req, res, next) => {
+  const hit = (req.method === 'GET' || req.method === 'HEAD') && memPub.get(req.path);
+  if (!hit) return next();
+  res.type(path.extname(hit.f)).set('Cache-Control', pubCache(req, hit.f)).send(hit.body);
+});
+app.use(express.static(PUB, { cacheControl: false, setHeaders: (res, file) => res.set('Cache-Control', pubCache(res.req, path.basename(file))) }));
 app.use((err, req, res, next) => {
   if (err.type === 'entity.too.large') return res.status(413).json({ error: '보낸 내용이 너무 커요.' });
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: '요청 형식이 잘못됐어요.' });
