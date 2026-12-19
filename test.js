@@ -598,7 +598,7 @@ test('X 로그인·가입·연결', async () => {
   // 정지된 회원은 X 로도 로그인 불가
   assert.equal((await adm('/api/admin/users/' + su.body.user.id, { banned: true })).status, 200);
   assert.equal(await viaX(client(), xa), '/login?xerr=banned');
-  for (const page of ['/login', '/signup', '/account']) assert.ok((await (await fetch(base + page)).text()).includes('<script src="/app.js">'), page);
+  for (const page of ['/login', '/signup', '/account']) assert.match(await (await fetch(base + page)).text(), /<script src="\/app\.js\?v=\w+">/, page); // 내용 해시(?v=)가 붙어 나간다
 });
 
 // ── 디스코드 로그인: 디스코드 API 도 가짜로 바꿔 끼운다 ──
