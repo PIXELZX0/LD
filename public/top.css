@@ -212,7 +212,7 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
 .noti { position: relative; flex: none; }
 .bell-btn {
   position: relative; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0;
-  border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted);
+  border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted); font: inherit;
   cursor: pointer; transition: color .2s, border-color .2s, transform .15s;
 }
 .bell-btn:hover, .noti.open .bell-btn { color: var(--ink); border-color: var(--rose-soft); }
@@ -287,7 +287,7 @@ img.avatar { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(var(--shad
 .a2hs::backdrop { background: rgb(var(--shade) / .4); }
 .a2hs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .a2hs h2 { margin: 0; font-size: 1.1rem; font-weight: 700; letter-spacing: -.02em; }
-.a2hs-x { flex: none; width: 32px; height: 32px; margin: -4px -6px 0 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 1.4rem; line-height: 1; cursor: pointer; }
+.a2hs-x { flex: none; width: 32px; height: 32px; margin: -4px -6px 0 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 1.4rem; font-family: inherit; line-height: 1; cursor: pointer; }
 .a2hs-x:hover { background: var(--tint); color: var(--ink); }
 .a2hs-sub { margin: 6px 0 14px; font-size: .86rem; color: var(--muted); }
 .a2hs ol { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 12px; }

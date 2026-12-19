@@ -20,7 +20,7 @@ p a:hover, .muted a:hover { color: var(--rose); text-decoration-color: var(--ros
 .profile { display: flex; align-items: center; gap: 20px; margin-bottom: 6px; }
 .av-btn {
   position: relative; flex: none; padding: 0; border: 0; border-radius: 50%;
-  background: none; cursor: pointer; line-height: 0;
+  background: none; cursor: pointer; line-height: 0; font: inherit; /* 버튼은 글꼴을 물려받지 않아, 사진 없을 때 이름 첫 글자가 Arial 로 나왔다 */
 }
 .av-btn:disabled { cursor: default; }
 .av-btn:focus-visible { outline: 2px solid var(--rose); outline-offset: 3px; }
@@ -193,7 +193,7 @@ main.chat { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column
 @media (prefers-reduced-motion: reduce) { .typing .dots i { animation: none; opacity: .6; } }
 .notice { align-self: center; font-size: .78rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; }
 .send { display: flex; gap: 8px; align-items: flex-end; padding: 14px var(--pad) max(18px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
-.send textarea { flex: 1; min-width: 0; min-height: 48px; height: 48px; max-height: 160px; resize: none; }
+.send textarea { flex: 1; min-width: 0; min-height: 48px; height: 48px; max-height: 160px; resize: none; padding-top: 10px; padding-bottom: 10px; } /* 한 줄이 48px 안에 다 들어가야 빈 칸에 스크롤바가 안 생긴다 */
 .send .btn { flex: none; width: auto; min-height: 48px; }
 
 .inline { display: flex; gap: 8px; }
@@ -271,7 +271,7 @@ dialog.sheet .row { flex-wrap: nowrap; }
 dialog.sheet p.muted { margin: 0; }
 dialog.sheet .pw-way { display: grid; gap: 8px; }
 dialog.sheet textarea { min-height: 220px; }
-.x { border: 0; background: var(--tint); width: 36px; height: 36px; border-radius: 999px; font-size: 1.2rem; line-height: 1; cursor: pointer; color: var(--muted); flex: none; }
+.x { border: 0; background: var(--tint); width: 36px; height: 36px; border-radius: 999px; font-size: 1.2rem; font-family: inherit; line-height: 1; cursor: pointer; color: var(--muted); flex: none; }
 .x:hover { color: var(--ink); }
 
 .stars { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 2px; border: 0; padding: 0; margin: 0; }
@@ -397,7 +397,7 @@ dialog.sheet.wide { width: min(760px, calc(100% - 32px)); }
 .crisis .lines b { font-size: 1.05rem; font-weight: 800; margin-right: 4px; }
 .crisis .lines a:hover b { color: var(--rose); }
 .faq { display: grid; gap: 8px; }
-.faq details { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; }
+.faq details { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; background: var(--surface); }
 .faq summary { cursor: pointer; font-weight: 600; }
 .faq details p { margin: 10px 0 0; color: var(--muted); font-size: .95rem; }
 
@@ -451,7 +451,7 @@ dialog.sheet textarea.short { min-height: 96px; }
 .itv-qs li.asked { opacity: .6; }
 .itv-qs li span { flex: 1; }
 .q-list { display: grid; gap: 8px; margin-bottom: 12px; }
-.q-row { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.q-row { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .q-row > .q-n { color: var(--muted); font-size: .85rem; min-width: 1.6em; }
 .q-row > .q-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .q-row > input { flex: 1; min-width: 0; }
