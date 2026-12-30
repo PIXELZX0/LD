@@ -2,16 +2,20 @@
 
    화면 테마: 기본은 기기 설정(prefers-color-scheme)을 따른다.
    직접 고르면 app.js 가 <html data-theme="light|dark"> 를 붙여 기기 설정보다 앞세운다. */
+/* 라이트는 뒤의 파란 하늘과 어울리게 살짝 푸른 무채색: 바탕은 하늘이 옅어져 닿는 푸른 흰색, 카드는 흰색에
+   하늘빛 도는 옅은 그림자(--lift)로 떠 보이게, 흐린 글자는 하늘 위에서도 읽히게 조금 짙게 */
 :root {
   color-scheme: light;
-  --bg: #ffffff; --ink: #161616; --muted: #7a7470; --soft: #b9b2ad;
-  --rose: #e14b62; --rose-soft: #f6d6db; --line: #eee9e6; --tint: #faf7f5;
+  --bg: #f4f8fc; --ink: #141a24; --muted: #566273; --soft: #a3aebb;
+  --rose: #e14b62; --rose-soft: #f7d5dc; --line: #e2e8f0; --tint: #eef3f9;
   --surface: #ffffff;   /* 카드·입력칸·버튼 바탕 */
   --on-ink: #ffffff;    /* --ink 바탕 위 글자 */
-  --chip: #f6f3f1; --rose-ink: #b8283f; --warn-bg: #fff4e0; --warn-ink: #8a5a00; --crisis: #fff7f8;
-  --top-bg: rgba(255, 255, 255, .88);
+  --field-line: #d2dbe6; /* 입력칸 테두리 — 흰 카드 위에서도 칸이 보이게 */
+  --chip: #e9eff6; --rose-ink: #b8283f; --warn-bg: #fff3dc; --warn-ink: #8a5a00; --crisis: #fff5f7;
+  --top-bg: rgba(248, 251, 255, .82);
   --x-edge: #000; --sheet-edge: transparent;
-  --shade: 22 22 22;    /* 그림자·덮개 색 (rgb(var(--shade) / .1)) */
+  --shade: 24 44 78;    /* 그림자·덮개 색 (rgb(var(--shade) / .1)) — 하늘빛 도는 남색 */
+  --lift: 0 1px 2px rgb(var(--shade) / .04), 0 8px 24px -12px rgb(var(--shade) / .16); /* 카드가 바탕에서 살짝 뜬 그림자 */
 }
 /* 다크 — 아래 두 블록은 같은 값이다 (기기 설정 / 직접 고름) */
 @media (prefers-color-scheme: dark) {
@@ -24,6 +28,7 @@
     --top-bg: rgba(20, 18, 17, .86);
     --x-edge: #3a3633; --sheet-edge: var(--line);
     --shade: 0 0 0;
+    --field-line: #2e2a28; --lift: none;
   }
 }
 :root[data-theme="dark"] {
@@ -35,6 +40,7 @@
   --top-bg: rgba(20, 18, 17, .86);
   --x-edge: #3a3633; --sheet-edge: var(--line);
   --shade: 0 0 0;
+  --field-line: #2e2a28; --lift: none;
 }
 
 .top {
@@ -434,6 +440,27 @@ body:has(main.chat) .scene :is(.cloud, .cirrus) { display: none; } /* 채팅 머
 .scene[data-sky="night"] .hills .far { fill: #1e2342; opacity: .8; }
 .scene[data-sky="night"] .hills .back { fill: #161a30; }
 .scene[data-sky="night"] .hills .front { fill: #0d0f20; }
+/* ── 계절 (<html data-season>, app.js season·seasonFx) ──
+   흩날리는 눈·벚꽃잎·홀씨·반딧불이·단풍잎은 언덕 앞 캔버스(.season-fx)에 그리고, 언덕도 계절 옷을 입는다:
+   겨울엔 눈에 덮여 능선은 희고 골짜기는 하늘빛 그늘(밤엔 별빛 받은 푸른 회색), 가을엔 누렇고 붉게 물든다. */
+.scene .season-fx { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+body:has(main.chat) .scene .season-fx { display: none; } /* 채팅·면접실은 대화에 집중하게 */
+:root[data-season="winter"] .scene .hills .far { fill: url(#sky-h-far-w); }
+:root[data-season="winter"] .scene .hills .back { fill: url(#sky-h-back-w); }
+:root[data-season="winter"] .scene .hills .front { fill: url(#sky-h-front-w); }
+:root[data-season="winter"] .scene.page .hills { opacity: .9; }
+:root[data-season="winter"] .scene[data-sky="night"] .hills .far { fill: #2c355a; }
+:root[data-season="winter"] .scene[data-sky="night"] .hills .back { fill: #283052; }
+:root[data-season="winter"] .scene[data-sky="night"] .hills .front { fill: #212844; }
+:root[data-season="autumn"] .scene .hills .back { fill: url(#sky-h-back-a); }
+:root[data-season="autumn"] .scene .hills .front { fill: url(#sky-h-front-a); }
+:root[data-season="autumn"] .scene[data-sky="night"] .hills .back { fill: #1c1a2e; }
+:root[data-season="autumn"] .scene[data-sky="night"] .hills .front { fill: #12101e; }
+/* 테마 버튼 속 작은 언덕도 */
+:root[data-season="winter"] .theme-btn .hill { background-color: #f1f5fb; box-shadow: inset 0 1px 0 #fff; }
+:root[data-season="winter"] .theme-btn[data-sky="night"] .hill { background-color: #3d4473; box-shadow: inset 0 1px 0 rgb(255 255 255 / .18); }
+:root[data-season="autumn"] .theme-btn .hill { background-color: #e7b973; }
+:root[data-season="autumn"] .theme-btn[data-sky="night"] .hill { background-color: #2f2448; }
 @media (prefers-reduced-motion: no-preference) {
   .scene .c1 { animation: sky-drift 70s ease-in-out infinite alternate; }
   .scene .c2 { animation: sky-drift 54s ease-in-out -18s infinite alternate-reverse; }

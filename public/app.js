@@ -123,6 +123,16 @@ function fillSkeletons() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fillSkeletons); else fillSkeletons();
 
+// 계절 (이 기기의 날짜, 북반구): 봄 3~5월 · 여름 6~8월 · 가을 9~11월 · 겨울 12~2월. 하늘 배경(seasonFx)과
+// 언덕 색(top.css :root[data-season])이 따라 바뀐다. 주소에 ?season=spring|summer|autumn|winter|off 를 붙이면 그 계절로 미리 본다.
+const SEASON_OF_MONTH = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'];
+const season = (() => {
+  let q = '';
+  try { q = new URLSearchParams(location.search).get('season') || ''; } catch {}
+  return q === 'off' || SEASON_OF_MONTH.includes(q) ? q : SEASON_OF_MONTH[new Date().getMonth()];
+})();
+document.documentElement.dataset.season = season;
+
 // 화면 테마: 고른 게 없으면 기기 설정을 따른다(top.css 의 prefers-color-scheme).
 const THEMES = ['system', 'light', 'dark'];
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
@@ -142,7 +152,7 @@ function paintStatusBar() {
   if (!standalone()) return;
   let m = document.querySelector('meta[name="theme-color"]');
   if (!m) { m = document.createElement('meta'); m.name = 'theme-color'; document.head.append(m); }
-  m.content = isDark() ? '#141211' : '#ffffff';
+  m.content = isDark() ? '#141211' : '#f4f8fc'; // top.css 의 --bg
 }
 darkQuery.addEventListener?.('change', () => applyTheme(getTheme())); // 시스템 테마일 때 기기 설정이 바뀌면 해·달도 따라 돈다
 // 낮↔밤이 바뀌면 화면 전체가 버튼 위쪽을 축으로 시계 방향으로 돌며 새 색으로 덮인다 (top.css 의 theme-sweep).
@@ -244,6 +254,13 @@ const HILLS = '<svg class="hills" viewBox="0 0 1440 180" preserveAspectRatio="no
   + '<linearGradient id="sky-h-far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9cddd"/><stop offset="1" stop-color="#d6e2e8"/></linearGradient>'
   + '<linearGradient id="sky-h-back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe0c3"/><stop offset=".6" stop-color="#dbe8d0"/><stop offset="1" stop-color="#e3eedb"/></linearGradient>'
   + '<linearGradient id="sky-h-front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c3ddae"/><stop offset=".35" stop-color="#cde3bb"/><stop offset="1" stop-color="#d8eacb"/></linearGradient>'
+  // 겨울(top.css :root[data-season]): 눈 덮인 언덕 — 능선은 해를 받아 희고, 골짜기로 갈수록 하늘빛 그늘
+  + '<linearGradient id="sky-h-far-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b4c4d8"/><stop offset="1" stop-color="#d3dde9"/></linearGradient>'
+  + '<linearGradient id="sky-h-back-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef3f9"/><stop offset=".5" stop-color="#dfe7f1"/><stop offset="1" stop-color="#e8eef6"/></linearGradient>'
+  + '<linearGradient id="sky-h-front-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbfdff"/><stop offset=".4" stop-color="#edf2f8"/><stop offset="1" stop-color="#e2e9f2"/></linearGradient>'
+  // 가을: 단풍 든 언덕 — 뒤는 누렇게, 앞은 붉은 주황빛
+  + '<linearGradient id="sky-h-back-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e4d29e"/><stop offset=".6" stop-color="#ebdcb4"/><stop offset="1" stop-color="#efe4c6"/></linearGradient>'
+  + '<linearGradient id="sky-h-front-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6b98c"/><stop offset=".35" stop-color="#eac6a0"/><stop offset="1" stop-color="#efd6ba"/></linearGradient>'
   + '</defs>'
   + '<path class="far" d="M0 50C55 50 55 34 110 34C170 34 170 44 230 44C280 44 280 22 330 22C390 22 390 40 450 40C505 40 505 28 560 28C605 28 605 42 650 42C705 42 705 18 760 18C820 18 820 38 880 38C930 38 930 30 980 30C1035 30 1035 44 1090 44C1145 44 1145 24 1200 24C1260 24 1260 40 1320 40C1380 40 1380 32 1440 32V180H0Z"/>'
   + '<path class="back" d="M0 70C180 20 360 30 560 78S940 128 1110 70 1360 20 1440 40V180H0Z"/>'
@@ -254,14 +271,15 @@ function skyScene(kind) {
     + '<svg class="sky-defs" width="0" height="0"><defs>' + CLOUD_DEFS
     + CLOUD_FILTER('sky-c1', 3) + CLOUD_FILTER('sky-c2', 17) + CLOUD_FILTER('sky-c3', 41) + '</defs></svg>'
     + cloudSvg('c3', 41, 22) + cloudSvg('c2', 17, 28) + cloudSvg('c1', 3, 40)
-    + '<canvas class="sky-fx"></canvas><div class="haze"></div>' + HILLS;
+    + '<canvas class="sky-fx"></canvas><div class="haze"></div>' + HILLS + '<canvas class="season-fx"></canvas>';
   s.drawStars = () => { // 밤이 처음 될 때 한 번 그리고, 창 크기가 바뀌면 다시 그린다
     if (s.dataset.stars) return;
     s.dataset.stars = '1';
     starfield(s, kind);
   };
-  let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (s.dataset.stars) starfield(s, kind); s.fx(); }, 200); });
+  let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (s.dataset.stars) starfield(s, kind); s.fx(); s.sfx?.(); }, 200); });
   skyFx(s, kind);
+  seasonFx(s, kind);
   paintSky(s);
   return s;
 }
@@ -453,6 +471,206 @@ function skyFx(s, kind) {
     if (still()) { if (night()) twinkle(null); return; }
     if (night()) raf = requestAnimationFrame(frame); else wait();
   };
+}
+// 계절 따라 하늘에 흩날리는 것 (캔버스 .season-fx, 화면 전체 · 언덕 앞).
+// 겨울: 눈. 멀리 작고 흐린 송이부터 가까이 크고 또렷한 송이까지 깊이가 저마다 달라, 가까울수록 빨리 떨어지고 바람을 더 탄다.
+//   송이마다 좌우로 흔들리며, 천천히 바뀌는 바람과 가끔 부는 돌풍에 함께 쓸리고, 언덕에 닿으면 내려앉듯 스르르 사라진다.
+//   아주 가까이 스치는 큰 송이 몇 개는 초점이 나간 듯 흐릿하게.
+// 봄: 벚꽃잎이 뒤집히며 팔랑인다 (옆으로 설 때 빨리, 펼쳐질 때 천천히 떨어진다).
+// 여름: 낮엔 민들레 홀씨가 바람에 떠다니고, 밤엔 언덕 위로 반딧불이가 저마다 다른 박자로 깜빡인다.
+// 가을: 단풍잎·은행잎이 빙글 돌고 뒤집히며 떨어진다.
+// 낮엔 흰 바탕에서도 보이게 둘레에 옅은 그늘을 두르고, 밤엔 눈은 빛나게, 꽃잎·잎은 어둑하게. 같은 계절이면 낮↔밤이 바뀌어도
+// 내리던 자리 그대로 색만 바뀐다. 채팅·면접실 화면, 움직임 줄이기를 켠 기기에선 그리지 않는다.
+function seasonFx(s, kind) {
+  const c = s.querySelector('canvas.season-fx');
+  if (!c || season === 'off') return;
+  const g = c.getContext('2d');
+  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const chat = () => !!document.querySelector('main.chat');
+  const night = () => s.dataset.sky === 'night';
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const TAU = Math.PI * 2;
+  let W = 0, H = 0, hill = 0, dpr = 1, raf = 0, prev = 0, last = 0, mode = '', parts = [], spr = {};
+  // 바람: 느리게 오르내리는 바탕 바람 + 12~26초마다 1.5초에 걸쳐 일었다 3초에 걸쳐 잦아드는 돌풍 (px/s)
+  let gustAt = performance.now() + rand(6000, 14000), gust0 = -99, gustAmp = 0;
+  const wind = (t, now) => {
+    if (now > gustAt) { gust0 = t; gustAmp = rand(22, 50) * (Math.random() < .75 ? 1 : -1); gustAt = now + rand(12000, 26000); }
+    const u = t - gust0, env = u < 0 ? 0 : u < 1.5 ? u / 1.5 : Math.max(0, 1 - (u - 1.5) / 3);
+    return 6 + 10 * Math.sin(t * .05) + 6 * Math.sin(t * .17 + 2) + gustAmp * env * env * (3 - 2 * env);
+  };
+  // 그림 조각(스프라이트)을 한 번 그려 두고 크기만 바꿔 찍는다. k = 조각 한 변 / 보이는 반지름
+  const sprite = (px, k, draw) => { const o = document.createElement('canvas'); o.width = o.height = px; draw(o.getContext('2d'), px, px / 2); o.k = k; return o; };
+  const halo = (x, dark, k = 1) => { if (dark) return; x.shadowColor = `rgba(52,78,118,${.42 * k})`; x.shadowBlur = 4 * k; }; // 낮: 흰 바탕에서도 보이게
+  const flake = (dark, soft) => sprite(48, 48 / 14, (x, S, m) => {
+    halo(x, dark || soft, 1.4);
+    const gr = x.createRadialGradient(m, m, 0, m, m, 14);
+    if (soft) { gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); }
+    else if (dark) { gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(236,242,255,.85)'); gr.addColorStop(1, 'rgba(210,225,255,0)'); }
+    else { gr.addColorStop(0, '#fff'); gr.addColorStop(.55, 'rgba(255,255,255,.95)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); }
+    x.fillStyle = gr; x.beginPath(); x.arc(m, m, 14, 0, TAU); x.fill();
+  });
+  const petal = (dark, base, tip) => sprite(56, 2, (x, S, m) => { // 끝이 살짝 갈라진 벚꽃잎
+    halo(x, dark);
+    const L = S * .4, w = S * .3;
+    x.translate(m, m); x.beginPath(); x.moveTo(0, L);
+    x.bezierCurveTo(-w * 1.1, L * .3, -w, -L * .7, -w * .3, -L); x.lineTo(0, -L * .74); x.lineTo(w * .3, -L);
+    x.bezierCurveTo(w, -L * .7, w * 1.1, L * .3, 0, L); x.closePath();
+    const gr = x.createLinearGradient(0, L, 0, -L); gr.addColorStop(0, base); gr.addColorStop(1, tip);
+    x.fillStyle = gr; x.fill();
+  });
+  const leaf = (dark, kind2, c0, c1) => sprite(72, 2, (x, S, m) => {
+    halo(x, dark);
+    x.beginPath();
+    if (kind2 === 'maple') { // 다섯 갈래 단풍잎: 위·양옆·아래 양쪽으로 뻗고, 가장자리는 톱니
+      const R = S * .44;
+      for (let i = 0; i <= 160; i++) {
+        const f = (i / 160) * TAU - Math.PI;
+        const r = R * (.36 + .64 * Math.abs(Math.cos(f * 2.5)) ** 2.2) * (1 - .26 * (f / Math.PI) ** 2) * (1 + .07 * Math.abs(Math.sin(f * 17)));
+        x.lineTo(m + Math.sin(f) * r, m * 1.02 - Math.cos(f) * r);
+      }
+    } else { // 부채꼴 은행잎: 가운데가 살짝 갈라지고 가장자리는 잔물결
+      const bx = m, by = S * .84, R = S * .6;
+      x.moveTo(bx, by);
+      for (let i = 0; i <= 80; i++) {
+        const f = -.92 + (i / 80) * 1.84, r = R * (1 - .2 * Math.exp(-((f / .1) ** 2))) * (1 + .025 * Math.sin(f * 40));
+        x.lineTo(bx + Math.sin(f) * r, by - Math.cos(f) * r);
+      }
+    }
+    x.closePath();
+    const gr = x.createLinearGradient(0, S, S * .3, 0); gr.addColorStop(0, c0); gr.addColorStop(1, c1);
+    x.fillStyle = gr; x.fill();
+    x.shadowColor = 'transparent'; x.strokeStyle = 'rgba(110,40,10,.35)'; x.lineWidth = 1.4; x.lineCap = 'round';
+    x.beginPath(); // 잎자루와 잎맥
+    if (kind2 === 'maple') {
+      x.moveTo(m, m * 1.02 + S * .12); x.lineTo(m + 2, S * .97);
+      for (const f of [0, 1.26, -1.26, 2.51, -2.51]) { x.moveTo(m, m * 1.02); x.lineTo(m + Math.sin(f) * S * .3, m * 1.02 - Math.cos(f) * S * .3); }
+    } else { x.moveTo(m, S * .84); x.lineTo(m - 1, S * .99); }
+    x.stroke();
+  });
+  const seed = (dark) => sprite(56, 2, (x, S, m) => { // 민들레 홀씨: 위에 가는 털이 퍼지고 가는 대 끝에 씨앗
+    halo(x, dark);
+    const cx = m, cy = S * .34, R = S * .26;
+    x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = 1.1; x.lineCap = 'round';
+    x.beginPath();
+    for (let i = 0; i < 22; i++) { const a = -Math.PI * (.08 + .84 * i / 21), r = R * (.8 + .2 * Math.sin(i * 2.3)); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * r * 1.15, cy + Math.sin(a) * r); }
+    x.moveTo(cx, cy); x.lineTo(cx, S * .8); x.stroke();
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(cx, cy, 1.6, 0, TAU); x.fill();
+    x.fillStyle = '#9b7b55'; x.beginPath(); x.ellipse(cx, S * .84, 1.8, 4, 0, 0, TAU); x.fill();
+  });
+  const glow = () => sprite(48, 48 / 5, (x, S, m) => { // 반딧불이: 노랑 초록빛이 둘레로 번진다
+    const gr = x.createRadialGradient(m, m, 0, m, m, m);
+    gr.addColorStop(0, 'rgba(250,255,200,1)'); gr.addColorStop(.12, 'rgba(225,255,120,.9)'); gr.addColorStop(.35, 'rgba(180,240,80,.28)'); gr.addColorStop(1, 'rgba(160,230,60,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, S, S);
+  });
+  const build = (dark) => { // 계절·낮밤에 맞는 조각
+    if (season === 'winter') spr = { flake: flake(dark), soft: flake(dark, true) };
+    else if (season === 'spring') spr = { petal: [['#f6a9bd', '#ffe6ee'], ['#f2b8c8', '#fff1f5'], ['#ee9fb5', '#ffdbe6']].map(([a, b]) => petal(dark, a, b)) };
+    else if (season === 'autumn') spr = { leaf: [['maple', '#c9361f', '#ef6a3a'], ['maple', '#e2741f', '#f7a945'], ['ginkgo', '#e8b420', '#f8db62'], ['maple', '#a65326', '#d98b45']].map(([k2, a, b]) => leaf(dark, k2, a, b)) };
+    else spr = dark ? { glow: glow() } : { seed: seed(dark) };
+  };
+  const count = (perArea, cap, min) => Math.max(min, Math.min(cap, Math.round(W * H / perArea * (kind === 'land' ? 1 : .6))));
+  const land = () => H - hill * rand(.08, .92); // 언덕 어딘가에 내려앉을 높이
+  const spawn = (p, first) => { // 맨 위(처음엔 화면 아무 데나)에서 다시 시작
+    p.x = rand(-.1, 1.1) * W; p.y = first ? rand(-.05, 1) * (p.ground || H) : -rand(10, 60); p.fade = 0; p.ground = land();
+    if (first && p.y > p.ground) p.y = rand(0, p.ground);
+    return p;
+  };
+  const make = () => {
+    const n = mode === 'winter' ? count(8000, 170, 36) : mode === 'spring' ? count(18000, 70, 16) : mode === 'autumn' ? count(32000, 36, 10)
+      : mode === 'summer-n' ? count(40000, 30, 10) : count(70000, 14, 5);
+    parts = Array.from({ length: n }, () => {
+      const z = Math.random() ** 1.6; // 0 = 멀리, 1 = 가까이 (먼 것이 더 많다)
+      const p = { z, ph: rand(0, TAU), f: rand(.5, 1.4), amp: rand(.4, 1), rot: rand(0, TAU), spin: rand(-1, 1), flip: rand(0, TAU), flipV: rand(1.5, 3.5), v: Math.floor(Math.random() * 4) };
+      if (mode === 'winter') {
+        p.soft = z > .93 && Math.random() < .5; // 아주 가까이 스치는 흐릿한 큰 송이
+        p.r = p.soft ? rand(6, 9) : 1 + z * 3.6 + Math.random() * .6; p.vy = 16 + z * 52 + rand(0, 10); p.a = p.soft ? .5 : .45 + z * .5; p.amp *= 6 + z * 14;
+      } else if (mode === 'spring') { p.r = 5 + z * 6; p.vy = 18 + z * 26; p.a = .7 + z * .3; p.amp *= 14 + z * 26; }
+      else if (mode === 'autumn') { p.r = 7 + z * 8; p.vy = 26 + z * 34; p.a = .75 + z * .25; p.amp *= 18 + z * 34; p.spin *= 2.4; }
+      else if (mode === 'summer-n') { // 반딧불이: 언덕 위 낮은 하늘
+        p.r = 1.8 + z * 1.6; p.blink = rand(2.6, 5.5); p.on = rand(.9, 1.7); p.off = rand(0, 6); p.top = H * (kind === 'land' ? .45 : .3); p.bot = H - hill * .25;
+        p.x = rand(0, W); p.y = rand(p.top, p.bot); return p;
+      } else { p.r = 9 + z * 8; p.vy = rand(-4, 6); p.vx = rand(8, 22); p.a = .75 + z * .25; p.x = rand(0, W); p.y = rand(.08, .7) * H; return p; }
+      return spawn(p, true);
+    });
+    parts.sort((p, q) => p.z - q.z); // 먼 것부터 그려 가까운 것이 위에
+  };
+  const size = () => {
+    const w0 = W, h0 = H;
+    dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+    hill = s.querySelector('.hills')?.getBoundingClientRect().height || H * .1;
+    c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+    if (w0 && h0) for (const p of parts) { p.x *= W / w0; p.y *= H / h0; p.ground = land(); if (p.top != null) { p.top *= H / h0; p.bot = H - hill * .25; } }
+  };
+  const put = (o, p, x, y, a, sx = 1, rot = 0) => { // 조각을 반지름 p.r 크기로 찍는다
+    const d = p.r * o.k;
+    g.globalAlpha = a;
+    if (!rot && sx === 1) { g.drawImage(o, x - d / 2, y - d / 2, d, d); return; }
+    g.setTransform(dpr * sx * Math.cos(rot), dpr * sx * Math.sin(rot), -dpr * Math.sin(rot), dpr * Math.cos(rot), x * dpr, y * dpr);
+    g.drawImage(o, -d / 2, -d / 2, d, d);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  const frame = (now) => {
+    raf = requestAnimationFrame(frame);
+    if (now - last < 15) return; // 화면이 120Hz 여도 초당 60장까지만
+    last = now;
+    const t = now / 1000, dt = Math.min(.05, t - (prev || t)); prev = t;
+    const dark = night(), m = season === 'summer' ? (dark ? 'summer-n' : 'summer-d') : season;
+    if (m !== mode) { mode = m; make(); } // 여름은 낮↔밤에 홀씨 ↔ 반딧불이
+    if (dark !== spr.dark) { build(dark); spr.dark = dark; } // 다른 계절은 내리던 자리 그대로 색만
+    const w = wind(t, now), dim = dark && mode !== 'winter' ? .55 : dark ? .85 : 1;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    if (mode === 'summer-n') {
+      g.globalCompositeOperation = 'lighter';
+      for (const p of parts) {
+        p.x += (Math.sin(t * p.f * .7 + p.ph) * 16 + w * .04) * dt; p.y += Math.sin(t * p.f * .45 + p.flip) * 9 * dt;
+        if (p.y < p.top) p.y += (p.top - p.y) * dt; if (p.y > p.bot) p.y -= (p.y - p.bot) * dt;
+        if (p.x < -20) p.x += W + 40; else if (p.x > W + 20) p.x -= W + 40;
+        const u = ((t + p.off) % p.blink) / p.on, b = u < 1 ? Math.sin(Math.PI * u) ** 2 : 0;
+        if (b > .02) put(spr.glow, p, p.x, p.y, b * (.6 + p.z * .4), 1);
+      }
+      g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+      return;
+    }
+    for (const p of parts) {
+      let a = p.a * dim, sx = 1, rot = 0, o;
+      if (mode === 'summer-d') { // 홀씨: 바람 따라 옆으로 흘러가며 위아래로 둥실
+        p.x += (w * .9 + p.vx) * (.5 + p.z * .5) * dt; p.y += (Math.sin(t * p.f + p.ph) * 10 + p.vy) * dt;
+        if (p.x > W + 30 || p.x < -30 || p.y < -20 || p.y > H * .9) { p.x = w + p.vx > 0 ? -20 : W + 20; p.y = rand(.08, .7) * H; }
+        put(spr.seed, p, p.x, p.y, a, 1, Math.sin(t * .8 + p.ph) * .3);
+        continue;
+      }
+      // 눈·꽃잎·잎: 흔들림(사인의 속도) + 바람(가까울수록 세게) + 떨어지는 빠르기
+      const sway = Math.cos(t * p.f + p.ph) * p.amp * p.f;
+      let vy = p.vy;
+      if (mode !== 'winter') {
+        p.flip += p.flipV * dt; p.rot += p.spin * dt;
+        sx = Math.cos(p.flip); rot = p.rot;
+        vy *= 1.35 - .7 * Math.abs(sx); // 옆으로 서면 빨리, 펼쳐지면 천천히
+      }
+      const k = 1 - p.fade;
+      p.x += (sway + w * (.35 + p.z * .9)) * dt * k; p.y += vy * dt * k;
+      if (p.y >= p.ground) p.fade += dt / (mode === 'winter' ? .9 : 1.4); // 언덕에 내려앉으며 사라진다
+      if (p.fade >= 1) { spawn(p); continue; }
+      if (p.x < -40) p.x += W + 80; else if (p.x > W + 40) p.x -= W + 80;
+      a *= k;
+      if (mode === 'winter') o = p.soft ? spr.soft : spr.flake;
+      else if (mode === 'spring') o = spr.petal[p.v % 3];
+      else o = spr.leaf[p.v];
+      put(o, p, p.x, p.y, a, sx, rot);
+    }
+    g.globalAlpha = 1;
+  };
+  s.sfx = () => { // 처음과 창 크기가 바뀔 때
+    cancelAnimationFrame(raf); raf = 0;
+    size();
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+    if (still() || chat()) return;
+    prev = 0; raf = requestAnimationFrame(frame);
+  };
+  // 움직임 줄이기 설정을 바꾸면 바로 따른다
+  matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', () => s.sfx());
+  // 페이지가 그려진 뒤(채팅 화면인지 알 수 있을 때) 시작한다
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => s.sfx()); else requestAnimationFrame(() => s.sfx());
 }
 function paintThemeButton(b, t) {
   if (!b.firstChild) b.innerHTML = THEME_ART;

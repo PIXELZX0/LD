@@ -7,7 +7,7 @@
   "start_url": "/my",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
+  "background_color": "#f4f8fc",
   "theme_color": "#e14b62",
   "related_applications": [{ "platform": "webapp", "url": "https://yourloveour.design/manifest.webmanifest" }],
   "icons": [
